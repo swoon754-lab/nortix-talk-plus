@@ -62,6 +62,7 @@ public class ChatActivity extends BaseAct {
   final DateFormat df=DateFormat.getDateInstance(DateFormat.MEDIUM);
 
   ActivityResultLauncher<String> pickPhotos=registerForActivityResult(new ActivityResultContracts.GetMultipleContents(),this::onPhotos);
+  ActivityResultLauncher<String> pickEditPhoto=registerForActivityResult(new ActivityResultContracts.GetContent(),this::onPhoto);
   ActivityResultLauncher<String> pickVideo=registerForActivityResult(new ActivityResultContracts.GetContent(),this::onVideoPicked);
   ActivityResultLauncher<Intent> sentLauncher=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{ if(r.getResultCode()==RESULT_OK){ clearReply(); load(); } });
   ActivityResultLauncher<String> pickFile=registerForActivityResult(new ActivityResultContracts.GetContent(),u->sendUri(u,"file"));
@@ -1509,30 +1510,31 @@ public class ChatActivity extends BaseAct {
       }
     };
 
-    GridView grid=new GridView(this); grid.setNumColumns(4);
-    grid.setHorizontalSpacing(UI.dp(this,6)); grid.setPadding(UI.dp(this,10),UI.dp(this,8),UI.dp(this,10),0);
-    final int[] colors={0xFF3D5AFE,0xFF26A69A,0xFFFFA726,0xFFAB47BC};
-    final int[] icons={Icons.IMAGE,Icons.CLIP,Icons.CAMERA,Icons.CHECK};
+    GridView grid=new GridView(this); grid.setNumColumns(5);
+    grid.setHorizontalSpacing(UI.dp(this,4)); grid.setPadding(UI.dp(this,8),UI.dp(this,8),UI.dp(this,8),0);
+    final int[] colors={0xFF3D5AFE,0xFF26A69A,0xFFFFA726,0xFFEF5350,0xFFAB47BC};
+    final int[] icons={Icons.IMAGE,Icons.CLIP,Icons.CAMERA,Icons.BRUSH,Icons.CHECK};
     final String[] labels={getString(R.string.attach_gallery),getString(R.string.attach_files),
-      getString(R.string.attach_camera),getString(R.string.poll)};
+      getString(R.string.attach_camera),getString(R.string.photo_edit_btn),getString(R.string.poll)};
     final Runnable[] acts={
       ()->{ closeAttach(); openMediaPicker(); },
       ()->{ closeAttach(); pickDocs.launch(new Intent(Intent.ACTION_OPEN_DOCUMENT)
              .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
              .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); },
       ()->{ closeAttach(); showCameraChooser(); },
+      ()->{ closeAttach(); pickEditPhoto.launch("image/*"); },
       ()->{ closeAttach(); openPollDialog(); }
     };
     grid.setAdapter(new BaseAdapter(){
-      public int getCount(){ return 4; }
+      public int getCount(){ return 5; }
       public Object getItem(int i){ return i; }
       public long getItemId(int i){ return i; }
       public View getView(int pos,View cv,ViewGroup p){
         LinearLayout box=new LinearLayout(me); box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL); box.setPadding(0,UI.dp(me,4),0,UI.dp(me,6));
-        box.addView(Icons.button(me,icons[pos],56,true,colors[pos],UI.DARKTXT));
-        TextView lb=UI.tv(me,labels[pos],11,Look.barText(),false);
-        lb.setGravity(Gravity.CENTER); lb.setPadding(0,UI.dp(me,6),0,0);
+        box.addView(Icons.button(me,icons[pos],54,true,colors[pos],UI.DARKTXT));
+        TextView lb=UI.tv(me,labels[pos],10,Look.barText(),false);
+        lb.setGravity(Gravity.CENTER); lb.setPadding(0,UI.dp(me,5),0,0); lb.setMaxLines(2); lb.setEllipsize(null);
         box.addView(lb); return box; }
     });
     grid.setOnItemClickListener((p,v,pos,id)->acts[pos].run());

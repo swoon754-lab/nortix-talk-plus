@@ -70,6 +70,7 @@ final class Conn {
       public void checkClientTrusted(X509Certificate[] c,String a) throws CertificateException { throw new CertificateException("client"); }
       public void checkServerTrusted(X509Certificate[] c,String a) throws CertificateException {
         try{ if(c==null||c.length==0) throw new CertificateException("empty");
+          c[0].checkValidity();
           byte[] d=MessageDigest.getInstance("SHA-256").digest(c[0].getPublicKey().getEncoded());
           if(!MessageDigest.isEqual(pin,d)) throw new CertificateException("pin");
         }catch(CertificateException e){ throw e; }catch(Exception e){ throw new CertificateException(e); } }
@@ -78,18 +79,20 @@ final class Conn {
 
   static String ip4(int a,int b,int c,int d){
     try{ return InetAddress.getByAddress(new byte[]{(byte)a,(byte)b,(byte)c,(byte)d}).getHostAddress(); }catch(Exception e){ return ""; } }
-  static final String[] HOSTS={BuildConfig.NORTIX_HOST,ip4(65,20,117,154)};
+  static final String[] HOSTS={BuildConfig.NORTIX_HOST};
   static Socket open() throws Exception {
     Exception last=null;
-    java.util.Set<String> tried=new java.util.HashSet<>();
     for(String h:HOSTS){
-      if(h==null||h.isEmpty()||!tried.add(h)) continue;
+      if(h==null||h.isEmpty()) continue;
       Socket raw=new Socket();
       try{
         raw.setTcpNoDelay(true); raw.setKeepAlive(true);
         raw.connect(new InetSocketAddress(h,BuildConfig.NORTIX_PORT),6000);
         raw.setSoTimeout(15000);
         SSLSocket s=(SSLSocket)factory().createSocket(raw,h,BuildConfig.NORTIX_PORT,true);
+        java.util.List<String> ok=new java.util.ArrayList<>();
+        for(String p:s.getSupportedProtocols()) if(p.equals("TLSv1.3")||p.equals("TLSv1.2")) ok.add(p);
+        if(!ok.isEmpty()) s.setEnabledProtocols(ok.toArray(new String[0]));
         s.startHandshake(); return s;
       }catch(Exception e){ last=e; try{ raw.close(); }catch(Exception x){} }
     }

@@ -21,6 +21,7 @@ public class DonateActivity extends BaseAct {
     super.onCreate(b);
     final String url=getIntent().getStringExtra("u");
     if(url==null||!url.startsWith("https://")){ finish(); return; }
+    WebView.setWebContentsDebuggingEnabled(false);
     LinearLayout root=new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(UI.BG);
     root.addView(UI.header(this,getString(R.string.donate)));
     bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal); bar.setMax(100); bar.setVisibility(View.GONE);
@@ -31,10 +32,13 @@ public class DonateActivity extends BaseAct {
     WebSettings s=w.getSettings();
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);                    // payment pages need both
     s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setGeolocationEnabled(false); s.setSaveFormData(false);
+    s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false);
+    s.setSupportMultipleWindows(false); s.setJavaScriptCanOpenWindowsAutomatically(false);
     s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
     CookieManager.getInstance().setAcceptThirdPartyCookies(w,true);               // 3-D Secure of some banks
     w.setWebViewClient(new WebViewClient(){
       @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){ return !"https".equals(r.getUrl().getScheme()); }   // block intent:, file:, http: ...
+      @Override public boolean shouldOverrideUrlLoading(WebView v,String u){ return u==null||!u.startsWith("https://"); }
       @Override public void onPageStarted(WebView v,String u,Bitmap f){ bar.setVisibility(View.VISIBLE); }
       @Override public void onPageFinished(WebView v,String u){ bar.setVisibility(View.GONE); } });
     w.setWebChromeClient(new android.webkit.WebChromeClient(){ @Override public void onProgressChanged(WebView v,int p){ bar.setProgress(p); } });

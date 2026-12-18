@@ -86,4 +86,5 @@
   <string name="theme_classic_light">Classic Light</string>
   <string name="theme_ocean_dark">Ocean Dark</string>
   <string name="theme_ocean_light">Ocean Light</string>
+  <string name="photo_edit_btn">Editar foto</string>
 </resources>
