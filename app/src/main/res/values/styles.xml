@@ -1,0 +1,34 @@
+<resources>
+  <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+    <item name="android:windowBackground">@android:color/black</item>
+    <item name="android:statusBarColor">@android:color/black</item>
+    <item name="android:navigationBarColor">@android:color/black</item>
+    <item name="colorAccent">#3DF0A6</item>
+    <item name="colorPrimary">#000000</item>
+    <item name="android:textColorHint">#8A8A8A</item>
+    <item name="android:windowAnimationStyle">@style/NxActAnim</item>
+    <item name="alertDialogTheme">@style/NxDialog</item>
+  </style>
+  <style name="Acc0"><item name="colorAccent">#3DF0A6</item></style>
+  <style name="Acc1"><item name="colorAccent">#3BBDFA</item></style>
+  <style name="Acc2"><item name="colorAccent">#B388FF</item></style>
+  <style name="Acc3"><item name="colorAccent">#FF6FA5</item></style>
+  <style name="Acc4"><item name="colorAccent">#FF5C5C</item></style>
+  <style name="Acc5"><item name="colorAccent">#FF9F43</item></style>
+  <style name="Acc6"><item name="colorAccent">#FFD93D</item></style>
+  <style name="Acc7"><item name="colorAccent">#2DD4BF</item></style>
+  <style name="NxActAnim" parent="@android:style/Animation.Activity">
+    <item name="android:activityOpenEnterAnimation">@anim/nx_enter</item>
+    <item name="android:activityOpenExitAnimation">@anim/nx_exit_back</item>
+    <item name="android:activityCloseEnterAnimation">@anim/nx_enter_back</item>
+    <item name="android:activityCloseExitAnimation">@anim/nx_exit</item>
+  </style>
+  <style name="NxDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+    <item name="android:windowBackground">@drawable/nx_dlg_bg</item>
+    <item name="android:windowAnimationStyle">@style/NxDialogAnim</item>
+  </style>
+  <style name="NxDialogAnim" parent="@android:style/Animation.Dialog">
+    <item name="android:windowEnterAnimation">@anim/nx_dlg_in</item>
+    <item name="android:windowExitAnimation">@anim/nx_dlg_out</item>
+  </style>
+</resources>

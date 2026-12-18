@@ -1,0 +1,2 @@
+- Direct Camera button right below Photo in the chat attach menu (removed redundant emoji icon).
+- Multimedia photo editor: brush, marker, neon & eraser, stroke thickness, solid & gradient colors, photo-on-photo stickers with drag/pinch/rotate, filters, 90-degree rotation, and Undo.

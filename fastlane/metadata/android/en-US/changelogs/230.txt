@@ -1,0 +1,3 @@
+- All 6 official UN languages complete (English, Spanish, French, Chinese, Arabic, Russian) + Ukrainian
+- Faster and crisper HD voice & video calls (96 kbit/s Opus, pre-gathered ICE pool, crisp 1080p ramp-up)
+- Version badge in Settings + versioned APK package for instant F-Droid & web updates

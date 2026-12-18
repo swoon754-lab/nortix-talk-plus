@@ -1,0 +1,2 @@
+- All 6 official UN languages complete (English, Spanish, French, Chinese, Arabic, Russian) + Ukrainian
+- Faster and crisper voice & video calls: pre-gathered ICE pool, trimmed STUN list, 96 kbit/s fullband HD Opus voice, higher video startup bitrate & faster 1080p ramp-up

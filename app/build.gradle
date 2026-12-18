@@ -1,0 +1,94 @@
+plugins { id 'com.android.application' }
+
+def ksProps = new Properties()
+def ksFile = rootProject.file('keystore.properties')
+if (ksFile.exists()) ksFile.withReader('UTF-8') { ksProps.load(it) }
+
+// ---- auto version bump on every assemble/bundle invocation (once per run) ----
+def nxVersionFile = rootProject.file('version.properties')
+def nxVersionProps = new Properties()
+if (nxVersionFile.exists()) nxVersionFile.withReader('UTF-8') { nxVersionProps.load(it) }
+int nxVerCode = (nxVersionProps.getProperty('VERSION_CODE') ?: '258').toInteger()
+int nxVerPatch = (nxVersionProps.getProperty('VERSION_PATCH') ?: '33').toInteger()
+final int NX_MAJOR = 2
+final int NX_MINOR = 2
+def nxTasks = gradle.startParameter.taskNames.collect { it.toLowerCase() }
+def nxBump = nxTasks.any { it.contains('assemble') || it.contains('bundle') }
+def nxSkip = System.getenv('CI') != null || System.getenv('FDROID') != null
+if (nxBump && !nxSkip && !rootProject.ext.has('nxVersionBumped')) {
+  nxVerCode += 1
+  nxVerPatch += 1
+  nxVersionProps.setProperty('VERSION_CODE', nxVerCode.toString())
+  nxVersionProps.setProperty('VERSION_PATCH', nxVerPatch.toString())
+  nxVersionFile.withWriter('UTF-8') { nxVersionProps.store(it, 'Nortix Talk+ auto version') }
+  rootProject.ext.nxVersionBumped = true
+}
+def nxVersionName = "${NX_MAJOR}.${NX_MINOR}.${nxVerPatch}"
+
+android {
+  namespace 'com.mnm.app'
+  compileSdk 34
+  defaultConfig {
+    applicationId "com.mnm.plus"; minSdk 26; targetSdk 34; versionCode nxVerCode; versionName nxVersionName
+    buildConfigField "String", "NORTIX_HOST", "\"65.20.117.154\""
+    buildConfigField "int", "NORTIX_PORT", "8443"
+    buildConfigField "String", "DONATE_URL", "\"https://send.monobank.ua/jar/924TAZjSTU?a={amount}\""
+    buildConfigField "String", "DONATE_CUR", "\"₴\""
+    buildConfigField "String", "NORTIX_PIN", "\"K3yM/n9QoY7/2+w9UkmtWpR+zh+NaHm/SSxZ3I9NIaM=\""
+  }
+  flavorDimensions = ["dist"]
+  productFlavors {
+    foss { dimension "dist" }
+    gms { dimension "dist" }
+  }
+  signingConfigs {
+    release {
+      if (ksFile.exists()) {
+        storeFile file(ksProps['storeFile'])
+        storePassword ksProps['storePassword']
+        keyAlias ksProps['keyAlias']
+        keyPassword ksProps['keyPassword']
+        v1SigningEnabled false
+        v2SigningEnabled true
+      }
+    }
+  }
+  buildTypes {
+    release {
+      if (ksFile.exists()) {
+        signingConfig signingConfigs.release
+      }
+      minifyEnabled true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    }
+  }
+  buildFeatures { buildConfig true }
+  lint { abortOnError false }
+  testOptions { unitTests.returnDefaultValues = true }
+  dependenciesInfo { includeInApk = false; includeInBundle = false }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  applicationVariants.all { variant ->
+    variant.outputs.all { output ->
+      output.outputFileName = "NortixTalkPlus-${variant.versionName}-${variant.flavorName}.apk"
+    }
+  }
+  
+  // Fix Kotlin dependency conflicts
+  configurations.all {
+    resolutionStrategy {
+      force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+      force 'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22'
+      force 'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    }
+  }
+}
+dependencies {
+  implementation 'io.github.webrtc-sdk:android:125.6422.06'
+  implementation 'androidx.appcompat:appcompat:1.6.1'
+  implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+  implementation "androidx.emoji2:emoji2:1.5.0"
+  implementation "androidx.emoji2:emoji2-views:1.5.0"
+  implementation "androidx.emoji2:emoji2-views-helper:1.5.0"
+  gmsImplementation 'com.google.android.gms:play-services-auth:21.2.0'
+  testImplementation 'junit:junit:4.13.2'
+}

@@ -1,0 +1,4 @@
+• 26 world languages + quick Globe language button right on the Home screen
+• Hold paper-plane Send button to add Spoilers, Underline, Strikethrough, Bold, Italic & named Links
+• Pro Photo Studio: 8 tabs (16 filters, 7 color/light sliders, pixelate censor brush, shapes/arrows, fonts, 36 stickers, 6 frames, Undo/Redo)
+• Password-encrypted files (PBKDF2 + AES-256-GCM): impossible to open without the password

@@ -1,0 +1,10 @@
+-dontobfuscate
+-keep class com.mnm.app.** { *; }
+-keep class org.webrtc.** { *; }
+-keep class com.journeyapps.barcodescanner.DecoratedBarcodeView { *; }
+-keep class com.journeyapps.barcodescanner.BarcodeCallback { *; }
+-keep class com.journeyapps.barcodescanner.BarcodeResult { *; }
+-keep class com.google.zxing.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn org.webrtc.**
+-dontwarn com.google.android.gms.**

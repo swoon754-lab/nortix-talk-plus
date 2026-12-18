@@ -1,0 +1,3 @@
+• Unified crisp StrelaTech vector icons across all buttons, headers, menus, settings, calls, and reactions
+• Full translation into all 6 official UN languages + Ukrainian
+• Faster HD call setup and 96 kbit/s Opus voice

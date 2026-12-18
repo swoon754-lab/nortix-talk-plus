@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "All chats": no max size, so the launcher lets it grow up to the full screen; below ~2x1 cells it turns into a tile -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="40dp" android:minHeight="40dp" android:minResizeWidth="40dp" android:minResizeHeight="40dp"
+    android:targetCellWidth="4" android:targetCellHeight="3"
+    android:description="@string/widget_all_desc"
+    android:updatePeriodMillis="0" android:initialLayout="@layout/widget_chats"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>

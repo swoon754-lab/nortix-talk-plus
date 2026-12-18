@@ -1,0 +1,12 @@
+Nortix Talk+ is an open-source end-to-end encrypted messenger for Android, Windows, and Linux without phone numbers or SMS.
+
+Key features:
+- No phone number or SIM card required: sign in with e-mail verification and link desktop devices via QR certificate signed by your identity key.
+- End-to-end encryption (P-256 Double Ratchet, AES-256-GCM, ECDSA signatures).
+- Device-bound Secret Chats with screenshot protection, 8x8 visual key verification, and read-triggered self-destruct timers.
+- Pinned messages across personal chats, secret chats, groups, and channels.
+- Login security banner and active session management.
+- Encrypted streaming file transfers up to 5 GB (1 MB AES-256-GCM chunks).
+- Works offline without internet over local Wi-Fi router LAN Mesh and Bluetooth Mesh.
+- Encrypted voice and video calls (P2P WebRTC).
+- Pure FOSS F-Droid flavor (`foss`) with zero proprietary SDKs, zero ads, and zero trackers.

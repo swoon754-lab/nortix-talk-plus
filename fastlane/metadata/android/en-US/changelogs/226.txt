@@ -1,0 +1,3 @@
+- Pinned messages across personal, secret, group, and channel chats.
+- Login alert banner and active session controls.
+- Dedicated FOSS build flavor without proprietary dependencies.

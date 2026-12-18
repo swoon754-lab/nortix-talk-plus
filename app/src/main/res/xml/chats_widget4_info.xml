@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Latest 4 chats": also resizable (tile when small, up to full screen when big) -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="40dp" android:minHeight="40dp" android:minResizeWidth="40dp" android:minResizeHeight="40dp"
+    android:targetCellWidth="4" android:targetCellHeight="4"
+    android:description="@string/widget_latest_desc"
+    android:updatePeriodMillis="0" android:initialLayout="@layout/widget_chats"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>

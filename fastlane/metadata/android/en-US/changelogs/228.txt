@@ -1,0 +1,5 @@
+- Block / unblock users (in chat menu, contacts, and Settings -> Privacy -> Blocked users).
+- 75-character call encryption verification code (identical on both devices) behind "Verify call encryption".
+- Photo editor: Telegram-style 2-finger zoom, pan, and rotate while drawing and editing text/stickers.
+- Telegram-style online indicator dot with avatar notch & customizable color in Settings -> Appearance.
+- Multi-photo album bubbles with full-screen swipeable & zoomable photo gallery.

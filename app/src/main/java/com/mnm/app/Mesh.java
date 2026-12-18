@@ -1,0 +1,168 @@
+package com.mnm.app;
+import android.annotation.SuppressLint;
+import android.bluetooth.*;
+import android.content.*;
+import org.json.JSONObject;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/** Flood-routing mesh over LAN Wi-Fi/Ethernet + Bluetooth RFCOMM + Wi-Fi Direct sockets. Packets are already end-to-end encrypted. */
+@SuppressLint("MissingPermission")
+public class Mesh {
+  static final UUID U=UUID.fromString("b3a7e5c1-2d94-4f68-9a0b-71c8e4d2f956");
+  static class Conn { String key; PrintWriter w; Closeable cl; boolean lan; }
+  static final List<Conn> conns=new CopyOnWriteArrayList<>();
+  static final Set<String> active=Collections.synchronizedSet(new HashSet<String>());
+  static final Set<String> seen=Collections.newSetFromMap(Collections.synchronizedMap(new LinkedHashMap<String,Boolean>(){
+    protected boolean removeEldestEntry(Map.Entry<String,Boolean> e){ return size()>4000; } }));
+  static boolean started; static volatile boolean enabled=true;
+  static int pingTick=0;
+
+  static synchronized void start(Context c){
+    LanMesh.start(c);
+    if(started) return; started=true;
+    startBt(c); WifiDirect.start(c);
+  }
+
+  static void dropKey(String key){
+    active.remove(key);
+    for(Conn k:conns){
+      if(key.equals(k.key)){
+        conns.remove(k);
+        try{ if(k.cl!=null) k.cl.close(); }catch(Exception e){}
+      }
+    }
+  }
+
+  static void attach(String key,InputStream in,OutputStream out,Closeable cl){
+    active.add(key);
+    final Conn k=new Conn(); k.key=key; k.cl=cl; k.lan=key.startsWith("lan:");
+    try{ k.w=new PrintWriter(new OutputStreamWriter(out,"UTF-8"),true); }catch(Exception e){ active.remove(key); return; }
+    conns.add(k);
+    sendHello(k);
+    new Thread(Net::flushMesh).start();
+    Net.ping(Net.openChat==null?"":Net.openChat);
+    new Thread(() -> {
+      try{ BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8")); String l;
+        while((l=r.readLine())!=null) onPacket(l,k); }catch(Exception e){}
+      conns.remove(k); active.remove(key); try{ cl.close(); }catch(Exception e){}
+      Net.ping(Net.openChat==null?"":Net.openChat);
+    }).start();
+  }
+
+  /** Empty keep-alive line on LAN links (ignored by the receiver) + periodic signed LAN hello card. */
+  static void ping(){
+    for(Conn k:conns) if(k.lan) synchronized(k){ k.w.println(); }
+    if(++pingTick%3==0) sendHello(null);
+  }
+
+  /** Sends our signed identity / device certificate over LAN/Mesh so peers on an offline Wi-Fi router discover our keys and online presence. */
+  static void sendHello(final Conn target){
+    if(!enabled||conns.isEmpty()) return;
+    new Thread(() -> {
+      try{
+        JSONObject h=Net.buildLanHello();
+        if(h==null) return;
+        String id=UUID.randomUUID().toString(); seen.add(id);
+        String line=new JSONObject().put("p",id).put("to","*").put("ttl",4).put("hello",h).toString();
+        if(target!=null){ synchronized(target){ target.w.println(line); } }
+        else flood(line,null);
+      }catch(Exception e){}
+    }).start();
+  }
+
+  static void sendBlobReq(String bid){ sendBlobReq(bid,-1); }
+  static void sendBlobReq(String bid,int ci){
+    if(!enabled||conns.isEmpty()) return;
+    try{
+      String id=UUID.randomUUID().toString(); seen.add(id);
+      JSONObject j=new JSONObject().put("p",id).put("to","*").put("ttl",ci>=0?2:4).put("breq",bid).put("from",Store.devId());
+      if(ci>=0) j.put("ci",ci);
+      flood(j.toString(),null);
+    }catch(Exception e){}
+  }
+
+  static void sendBlobChunk(String to,String bid,int i,int n,String b64){ sendBlobChunk(to,bid,-1,i,n,b64); }
+  static void sendBlobChunk(String to,String bid,int ci,int i,int n,String b64){
+    if(!enabled||conns.isEmpty()) return;
+    try{
+      String id=UUID.randomUUID().toString(); seen.add(id);
+      JSONObject j=new JSONObject().put("p",id).put("to",to==null||to.isEmpty()?"*":to).put("ttl",4)
+        .put("bdat",bid).put("i",i).put("n",n).put("d",b64);
+      if(ci>=0) j.put("ci",ci);
+      flood(j.toString(),null);
+    }catch(Exception e){}
+  }
+
+  static void send(String to,String cipher){
+    if(!enabled) return;
+    try{
+      String id=UUID.randomUUID().toString(); seen.add(id);
+      flood(new JSONObject().put("p",id).put("to",to).put("ttl",8).put("b",cipher).toString(),null);
+    }catch(Exception e){}
+  }
+  static void flood(String line,Conn except){
+    for(Conn k:conns) if(k!=except) synchronized(k){ k.w.println(line); }
+  }
+  static void onPacket(String line,Conn from){
+    if(line==null||line.trim().isEmpty()) return;
+    try{
+      JSONObject j=new JSONObject(line);
+      String pid=j.optString("p","");
+      if(pid.isEmpty()||!seen.add(pid)) return;
+      if(j.has("hello")){
+        JSONObject h=j.optJSONObject("hello");
+        if(h!=null) Net.onLanHello(h);
+        int ttl=j.optInt("ttl",0);
+        if(ttl>1) flood(j.put("ttl",ttl-1).toString(),from);
+        return;
+      }
+      if(j.has("breq")){
+        String bid=j.optString("breq",""), reqFrom=j.optString("from","*");
+        if(!bid.isEmpty()) Net.onBlobReq(bid,reqFrom,j.optInt("ci",-1));
+        int ttl=j.optInt("ttl",0);
+        if(ttl>1) flood(j.put("ttl",ttl-1).toString(),from);
+        return;
+      }
+      if(j.has("bdat")){
+        String to=j.optString("to","*");
+        boolean forMe=to.equals("*")||to.equals(Store.devId())||to.equals(Store.id());
+        if(forMe) Net.onBlobChunk(j);
+        int ttl=j.optInt("ttl",0);
+        if(ttl>1&&!to.equals(Store.devId())) flood(j.put("ttl",ttl-1).toString(),from);
+        return;
+      }
+      String to=j.optString("to","");
+      boolean forMe=to.equals(Store.devId())||to.equals(Store.id());
+      if(forMe&&j.has("b")) Net.handle(j.getString("b"));
+      int ttl=j.optInt("ttl",0);
+      if(ttl>1&&!to.equals(Store.devId())) flood(j.put("ttl",ttl-1).toString(),from);
+    }catch(Exception e){}
+  }
+
+  static void startBt(Context c){
+    final BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter(); if(a==null) return;
+    new Thread(() -> { try{
+      BluetoothServerSocket ss=a.listenUsingInsecureRfcommWithServiceRecord("mNm",U);
+      while(true){ BluetoothSocket s=ss.accept(); attach(s.getRemoteDevice().getAddress(),s.getInputStream(),s.getOutputStream(),s); }
+    }catch(Exception e){} }).start();
+    c.registerReceiver(new BroadcastReceiver(){ @Override public void onReceive(Context x,Intent i){
+      BluetoothDevice d=i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE); if(d!=null) dial(a,d); } },
+      new IntentFilter(BluetoothDevice.ACTION_FOUND));
+    new Thread(() -> { while(true){ try{
+      for(BluetoothDevice d:a.getBondedDevices()) dial(a,d);
+      a.startDiscovery(); Thread.sleep(60000);
+    }catch(Exception e){ try{ Thread.sleep(60000);}catch(Exception x){} } } }).start();
+  }
+  static void dial(final BluetoothAdapter a,final BluetoothDevice d){
+    java.util.Set<String> pr=Store.p.getStringSet("partners",null);
+    if(!enabled||(pr!=null&&!pr.isEmpty()&&!pr.contains(d.getAddress()))) return;
+    final String ad=d.getAddress(); if(!active.add(ad)) return;
+    new Thread(() -> { try{
+      a.cancelDiscovery();
+      BluetoothSocket s=d.createInsecureRfcommSocketToServiceRecord(U); s.connect();
+      active.remove(ad); attach(ad,s.getInputStream(),s.getOutputStream(),s);
+    }catch(Exception e){ active.remove(ad); } }).start();
+  }
+}
