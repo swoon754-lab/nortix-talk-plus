@@ -44,7 +44,7 @@ final class Donate {
     // Crypto donations (copy address to clipboard)
     TextView cap=UI.tv(c,c.getString(R.string.donate_crypto),14,UI.ACC,true);
     LinearLayout.LayoutParams cpl=new LinearLayout.LayoutParams(-1,-2); cpl.setMargins(UI.dp(c,4),UI.dp(c,18),UI.dp(c,4),0); col.addView(cap,cpl);
-    addCrypto(c,"TON","bc1pahyjzzezgwwzwjcav2j77ygttsgljeq2rush4je7xc6h9vkpht4qs9dkrm",col);
+    addCrypto(c,"Bitcoin (BTC)","bc1pahyjzzezgwwzwjcav2j77ygttsgljeq2rush4je7xc6h9vkpht4qs9dkrm",col);
     addCrypto(c,"Monero (XMR)","4311RvMU8x8iewo2aNB1rJLnu6QWnom1AiukD4BCN7Na7a5qxEPkShWRXwnpShgo9xPVtxtz3wqPbCZ2uxgZVDHkSf2FQuC",col);
     dlg[0]=new AlertDialog.Builder(c).setTitle(R.string.donate).setView(col).show(); }
   static void addCrypto(Context c,String name,String addr,LinearLayout col){

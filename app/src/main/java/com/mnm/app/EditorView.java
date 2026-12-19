@@ -19,7 +19,7 @@ import java.util.List;
  * - Undo + Redo + 2-finger pinch zoom/pan/rotate
  */
 public class EditorView extends View {
-  static final int T_CROP=0, T_ADJUST=1, T_FILTER=2, T_DRAW=3, T_SHAPE=4, T_TEXT=5, T_STICKER=6, T_PHOTO=7;
+  static final int T_CROP=0, T_ADJUST=1, T_FILTER=2, T_DRAW=3, T_SHAPE=4, T_TEXT=5, T_STICKER=6, T_PHOTO=7, T_SIZE=8, T_GRAD=9;
   static final int B_PEN=0, B_MARKER=1, B_NEON=2, B_DASH=3, B_PIXEL=4, B_ERASER=5;
   static final int S_ARROW=0, S_RECT=1, S_FILLRECT=2, S_CIRCLE=3, S_LINE=4;
   static final int F_NONE=0, F_WHITE=1, F_POLAROID=2, F_CINEMA=3, F_NEON=4, F_CIRCLE=5;
@@ -44,6 +44,7 @@ public class EditorView extends View {
   float rotFine=0f; boolean flipH=false, flipV=false;
   int adjBright=0, adjContrast=0, adjSat=0, adjWarm=0, adjTint=0, adjVignette=0, adjFade=0;
   ColorMatrix presetFilter=null;
+  int ovAlpha=0, ovC1=0xFFFF9F43, ovC2=0xFFB388FF, ovDir=0;      // gradient colour overlay: opacity 0..100, two colours, direction 0=diagonal 1=down 2=right 3=up-right
 
   float scale=1, ox, oy;
   float vScale=1f, vTx=0f, vTy=0f, vRot=0f;
@@ -82,7 +83,7 @@ public class EditorView extends View {
   boolean isTransformed(){ return Math.abs(vScale-1f)>0.02f||Math.abs(vRot)>0.5f||Math.abs(vTx)>2f||Math.abs(vTy)>2f; }
   void resetView(){ vScale=1f; vTx=0f; vTy=0f; vRot=0f; changed(); }
   void resetAdjustments(){
-    adjBright=0; adjContrast=0; adjSat=0; adjWarm=0; adjTint=0; adjVignette=0; adjFade=0;
+    adjBright=0; adjContrast=0; adjSat=0; adjWarm=0; adjTint=0; adjVignette=0; adjFade=0; ovAlpha=0;
     rotFine=0f; flipH=false; flipV=false; changed(); }
 
   void fit(){
@@ -296,6 +297,13 @@ public class EditorView extends View {
       int alpha=Math.min(235,Math.round(adjVignette*2.25f));
       vp.setShader(new RadialGradient(w/2f,h/2f,Math.max(w,h)*0.68f,new int[]{0x00000000,(alpha<<24)},new float[]{0.32f,1f},Shader.TileMode.CLAMP));
       c.drawRect(0,0,w,h,vp);
+    }
+    if(ovAlpha>0){
+      Paint gp=new Paint(Paint.ANTI_ALIAS_FLAG);
+      float x1=0,y1=0,x2=w,y2=h;
+      if(ovDir==1){ x1=w/2f; x2=w/2f; } else if(ovDir==2){ y1=h/2f; y2=h/2f; } else if(ovDir==3){ y1=h; y2=0; }
+      gp.setShader(new LinearGradient(x1,y1,x2,y2,ovC1,ovC2,Shader.TileMode.CLAMP)); gp.setAlpha(Math.min(255,Math.round(ovAlpha*2.55f)));
+      c.drawRect(0,0,w,h,gp);
     }
     for(Sticker s:stickers) c.drawBitmap(s.bmp,stickerMatrix(s),sp);
     drawStrokesAndShapes(c,w,h);

@@ -131,6 +131,7 @@
   <string name="story_hint">Scrivi qualcosa…</string>
   <string name="story_post">Pubblica</string>
   <string name="story_posted">Storia pubblicata. I contatti la vedranno per 24 ore.</string>
+  <string name="story_posted_for">Storia pubblicata. Visibile per: %1$s.</string>
   <string name="story_fail">Impossibile caricare la storia</string>
   <string name="story_delete">Eliminare questa storia?</string>
   <string name="delete_me">Elimina per me</string>

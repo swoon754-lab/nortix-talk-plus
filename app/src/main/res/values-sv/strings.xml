@@ -131,6 +131,7 @@
   <string name="story_hint">Skriv något…</string>
   <string name="story_post">Publicera</string>
   <string name="story_posted">Story publicerad. Kontakter ser den i 24 timmar.</string>
+  <string name="story_posted_for">Story publicerad. Synlig i: %1$s.</string>
   <string name="story_fail">Kunde inte ladda upp storyn</string>
   <string name="story_delete">Ta bort den här storyn?</string>
   <string name="delete_me">Ta bort för mig</string>

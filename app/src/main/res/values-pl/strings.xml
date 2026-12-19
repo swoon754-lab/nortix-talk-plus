@@ -131,6 +131,7 @@
   <string name="story_hint">Napisz coś…</string>
   <string name="story_post">Opublikuj</string>
   <string name="story_posted">Relacja opublikowana. Kontakty zobaczą ją przez 24 godziny.</string>
+  <string name="story_posted_for">Relacja opublikowana. Widoczna przez: %1$s.</string>
   <string name="story_fail">Nie udało się wysłać relacji</string>
   <string name="story_delete">Usunąć tę relację?</string>
   <string name="delete_me">Usuń dla mnie</string>

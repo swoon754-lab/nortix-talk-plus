@@ -20,7 +20,7 @@ public class StoriesActivity extends BaseAct {
   ActivityResultLauncher<String> pickStory=registerForActivityResult(new ActivityResultContracts.GetContent(),this::onStoryPhoto);
   ActivityResultLauncher<Intent> storyEdit=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{
     if(r.getResultCode()!=RESULT_OK||r.getData()==null) return; final String out=r.getData().getStringExtra("out"); if(out==null) return;
-    new Thread(() -> { try{ byte[] b=Net.readAll(new File(out)); new File(out).delete(); Net.postStory("",0,b); }catch(Exception e){} }).start(); });
+    new Thread(() -> { try{ final byte[] b=Net.readAll(new File(out)); new File(out).delete(); runOnUiThread(() -> Stories.photoPost(this,b)); }catch(Exception e){} }).start(); });
   void onStoryPhoto(final Uri u){
     if(u==null) return;
     new Thread(() -> { final String in=UI.prepPhoto(this,u,"story_in.jpg",1600); if(in==null) return;

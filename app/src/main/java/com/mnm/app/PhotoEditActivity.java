@@ -32,7 +32,8 @@ public class PhotoEditActivity extends BaseAct {
   @Override protected boolean canRecreate(){ return false; }
   EditorView ev; String outPath; Bitmap bmp;
   TextView[] asp = new TextView[6];
-  TextView[] tabViews = new TextView[8];
+  TextView[] tabViews = new TextView[10];
+  int outPct=100, outQ=92;      // output size (% of the edited picture) and JPEG quality
   LinearLayout subPanel;
   TextView undoBtn, redoBtn, resetViewBtn;
   int curFilterIdx = 0;
@@ -140,7 +141,7 @@ public class PhotoEditActivity extends BaseAct {
 
     int[] tabIcons = {
       EditorView.T_CROP, EditorView.T_ADJUST, EditorView.T_FILTER, EditorView.T_DRAW,
-      EditorView.T_SHAPE, EditorView.T_TEXT, EditorView.T_STICKER, EditorView.T_PHOTO
+      EditorView.T_SHAPE, EditorView.T_TEXT, EditorView.T_STICKER, EditorView.T_PHOTO, EditorView.T_GRAD, EditorView.T_SIZE
     };
     String[] tabTitles = {
       getString(R.string.crop),
@@ -150,7 +151,9 @@ public class PhotoEditActivity extends BaseAct {
       Tx.s(this, "→ Фігури", "→ Shapes"),
       "Aa " + getString(R.string.add_text),
       Tx.s(this, "⭐ Стікери", "⭐ Stickers"),
-      "🖼 " + Tx.s(this, "Фото і рамки", "Photo & Frames")
+      "🖼 " + Tx.s(this, "Фото і рамки", "Photo & Frames"),
+      "🌈 " + Tx.s(this, "Градієнт", "Gradient"),
+      "⤡ " + Tx.s(this, "Розмір", "Size")
     };
 
     for(int i=0; i<tabIcons.length; i++){
@@ -186,7 +189,7 @@ public class PhotoEditActivity extends BaseAct {
     ev.setTool(t);
     int[] tabIndices = {
       EditorView.T_CROP, EditorView.T_ADJUST, EditorView.T_FILTER, EditorView.T_DRAW,
-      EditorView.T_SHAPE, EditorView.T_TEXT, EditorView.T_STICKER, EditorView.T_PHOTO
+      EditorView.T_SHAPE, EditorView.T_TEXT, EditorView.T_STICKER, EditorView.T_PHOTO, EditorView.T_GRAD, EditorView.T_SIZE
     };
     for(int i=0; i<tabIndices.length; i++){
       boolean sel = (tabIndices[i] == t);
@@ -203,6 +206,8 @@ public class PhotoEditActivity extends BaseAct {
       case EditorView.T_TEXT: buildTextSub(); break;
       case EditorView.T_STICKER: buildStickerSub(); break;
       case EditorView.T_PHOTO: buildPhotoSub(); break;
+      case EditorView.T_GRAD: buildGradSub(); break;
+      case EditorView.T_SIZE: buildSizeSub(); break;
     }
   }
 
@@ -399,6 +404,54 @@ public class PhotoEditActivity extends BaseAct {
     subPanel.addView(hs);
   }
 
+  static final int[][] GRADS = {
+    {0xFFFF9F43, 0xFFB388FF}, {0xFF3BBDFA, 0xFF3DF0A6}, {0xFFFF5C5C, 0xFFFFD93D}, {0xFF5C7CFA, 0xFFE84393},
+    {0xFF2DD4BF, 0xFF5C7CFA}, {0xFF000000, 0xFF5C7CFA}, {0xFFFF6FA5, 0xFFFFD93D}
+  };
+  void buildGradSub(){
+    LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+    addSlider(box, Tx.s(this, "Прозорість", "Opacity"), 0, 100, ev.ovAlpha, v -> { ev.ovAlpha = v; ev.invalidate(); });
+    HorizontalScrollView gs = new HorizontalScrollView(this); gs.setHorizontalScrollBarEnabled(false);
+    LinearLayout gr = new LinearLayout(this); gr.setPadding(0, UI.dp(this, 6), 0, 0);
+    for(int i = 0; i < GRADS.length; i++){
+      final int[] g = GRADS[i];
+      TextView sw = UI.tv(this, "", 12, UI.WHITE, true);
+      GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{g[0], g[1]}); d.setCornerRadius(UI.dp(this, 14));
+      if(ev.ovC1 == g[0] && ev.ovC2 == g[1]) d.setStroke(UI.dp(this, 2), 0xFFFFFFFF);
+      sw.setBackground(d);
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(UI.dp(this, 54), UI.dp(this, 34)); lp.rightMargin = UI.dp(this, 8);
+      sw.setLayoutParams(lp);
+      sw.setOnClickListener(v -> { ev.ovC1 = g[0]; ev.ovC2 = g[1]; if(ev.ovAlpha == 0) ev.ovAlpha = 45; ev.invalidate(); selectTab(EditorView.T_GRAD); });
+      gr.addView(sw);
+    }
+    gs.addView(gr); box.addView(gs);
+    HorizontalScrollView ds = new HorizontalScrollView(this); ds.setHorizontalScrollBarEnabled(false);
+    LinearLayout dr = new LinearLayout(this); dr.setPadding(0, UI.dp(this, 8), 0, 0);
+    String[] dn = {"↘", "↓", "→", "↗"};
+    for(int i = 0; i < dn.length; i++){ final int k = i; dr.addView(chipBtn(dn[i], ev.ovDir == k, () -> { ev.ovDir = k; ev.invalidate(); selectTab(EditorView.T_GRAD); })); }
+    dr.addView(chipBtn(Tx.s(this, "Вимкнути", "Off"), false, () -> { ev.ovAlpha = 0; ev.invalidate(); selectTab(EditorView.T_GRAD); }));
+    ds.addView(dr); box.addView(ds);
+    subPanel.addView(box);
+  }
+
+  void buildSizeSub(){
+    LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+    box.addView(UI.tv(this, Tx.s(this, "Розмір результату (менше = швидше й легше)", "Output size (smaller = faster and lighter)"), 12.5f, UI.GRAY, false));
+    HorizontalScrollView s1 = new HorizontalScrollView(this); s1.setHorizontalScrollBarEnabled(false);
+    LinearLayout r1 = new LinearLayout(this); r1.setPadding(0, UI.dp(this, 6), 0, 0);
+    int[] pc = {100, 75, 50, 25};
+    for(int i = 0; i < pc.length; i++){ final int p = pc[i]; r1.addView(chipBtn(p == 100 ? Tx.s(this, "Оригінал", "Original") : p + "%", outPct == p, () -> { outPct = p; selectTab(EditorView.T_SIZE); })); }
+    s1.addView(r1); box.addView(s1);
+    box.addView(UI.tv(this, Tx.s(this, "Якість", "Quality"), 12.5f, UI.GRAY, false));
+    HorizontalScrollView s2 = new HorizontalScrollView(this); s2.setHorizontalScrollBarEnabled(false);
+    LinearLayout r2 = new LinearLayout(this); r2.setPadding(0, UI.dp(this, 6), 0, 0);
+    int[] qs = {92, 80, 60};
+    String[] qn = {Tx.s(this, "Висока", "High"), Tx.s(this, "Середня", "Medium"), Tx.s(this, "Низька", "Low")};
+    for(int i = 0; i < qs.length; i++){ final int q = qs[i]; r2.addView(chipBtn(qn[i], outQ == q, () -> { outQ = q; selectTab(EditorView.T_SIZE); })); }
+    s2.addView(r2); box.addView(s2);
+    subPanel.addView(box);
+  }
+
   void buildPhotoSub(){
     TextView ap = UI.tv(this, "🖼 " + getString(R.string.add_photo), 15, UI.DARKTXT, true);
     ap.setGravity(Gravity.CENTER);
@@ -527,8 +580,9 @@ public class PhotoEditActivity extends BaseAct {
   void done(){
     try {
       Bitmap r = ev.render();
+      if(outPct < 100){ int nw = Math.max(1, Math.round(r.getWidth() * outPct / 100f)), nh = Math.max(1, Math.round(r.getHeight() * outPct / 100f)); r = Bitmap.createScaledBitmap(r, nw, nh, true); }
       FileOutputStream f = new FileOutputStream(outPath);
-      r.compress(Bitmap.CompressFormat.JPEG, 92, f);
+      r.compress(Bitmap.CompressFormat.JPEG, outQ, f);
       f.close();
       setResult(RESULT_OK, new Intent().putExtra("out", outPath));
       finish();

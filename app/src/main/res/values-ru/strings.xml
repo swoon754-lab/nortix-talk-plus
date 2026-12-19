@@ -140,6 +140,7 @@
   <string name="story_hint">Напишите что-нибудь…</string>
   <string name="story_post">Опубликовать</string>
   <string name="story_posted">История опубликована. Контакты увидят её в течение 24 часов.</string>
+  <string name="story_posted_for">История опубликована. Время показа: %1$s.</string>
   <string name="story_fail">Не удалось загрузить историю</string>
   <string name="story_delete">Удалить эту историю?</string>
   <string name="server_hint">https://65.20.117.154, https://второй-сервер (до 8)</string>

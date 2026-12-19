@@ -77,7 +77,8 @@ public class Transfer {
     SharedPreferences.Editor ed=Store.p.edit(); ed.clear();
     Iterator<String> it=prefs.keys();
     while(it.hasNext()){
-      String k=it.next(); JSONArray t=prefs.getJSONArray(k); String ty=t.getString(0);
+      String k=it.next(); if(k.startsWith("pin_")||k.equals("did")||k.startsWith("ds_")||k.startsWith("nx_")) continue;      // passcode / device id / backup key stay local
+      JSONArray t=prefs.getJSONArray(k); String ty=t.getString(0);
       switch(ty){
         case "s": ed.putString(k,t.getString(1)); break;
         case "b": ed.putBoolean(k,t.getBoolean(1)); break;

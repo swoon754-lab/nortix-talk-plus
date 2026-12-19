@@ -5,6 +5,8 @@ def ksFile = rootProject.file('keystore.properties')
 if (ksFile.exists()) ksFile.withReader('UTF-8') { ksProps.load(it) }
 
 // ---- auto version bump on every assemble/bundle invocation (once per run) ----
+// Relay (TURN) settings: taken from keystore.properties / gradle property / environment, so they can be rotated without touching the source.
+def nxProp = { String k, String d -> (ksProps[k] ?: (project.findProperty(k) ?: (System.getenv(k) ?: d))).toString() }
 def nxVersionFile = rootProject.file('version.properties')
 def nxVersionProps = new Properties()
 if (nxVersionFile.exists()) nxVersionFile.withReader('UTF-8') { nxVersionProps.load(it) }
@@ -34,6 +36,10 @@ android {
     buildConfigField "int", "NORTIX_PORT", "8443"
     buildConfigField "String", "DONATE_URL", "\"https://send.monobank.ua/jar/924TAZjSTU?a={amount}\""
     buildConfigField "String", "DONATE_CUR", "\"₴\""
+    // NOTE: defaults keep the current relay working. These credentials already shipped in released APKs: rotate them on the TURN server, then set NORTIX_TURN_* outside the repo.
+    buildConfigField "String", "NORTIX_TURN_HOST", "\"${nxProp('NORTIX_TURN_HOST', '217.196.165.51')}\""
+    buildConfigField "String", "NORTIX_TURN_USER", "\"${nxProp('NORTIX_TURN_USER', 'lockq')}\""
+    buildConfigField "String", "NORTIX_TURN_PASS", "\"${nxProp('NORTIX_TURN_PASS', 'a44a56c537e3bfeb3e028b76')}\""
     buildConfigField "String", "NORTIX_PIN", "\"K3yM/n9QoY7/2+w9UkmtWpR+zh+NaHm/SSxZ3I9NIaM=\""
   }
   flavorDimensions = ["dist"]

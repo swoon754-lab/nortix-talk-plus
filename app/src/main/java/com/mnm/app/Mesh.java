@@ -35,6 +35,15 @@ public class Mesh {
     }
   }
 
+  /** A mesh peer is unauthenticated until its packets verify: never let it grow a line without limit (memory DoS). */
+  static final int MAX_LINE=2*1024*1024;
+  static String readLineMax(Reader r,int max) throws IOException {
+    StringBuilder sb=new StringBuilder(); int c;
+    while((c=r.read())!=-1){
+      if(c==10) return sb.toString();
+      if(c!=13){ if(sb.length()>=max) throw new IOException("line too long"); sb.append((char)c); } }
+    return sb.length()==0?null:sb.toString(); }
+
   static void attach(String key,InputStream in,OutputStream out,Closeable cl){
     active.add(key);
     final Conn k=new Conn(); k.key=key; k.cl=cl; k.lan=key.startsWith("lan:");
@@ -44,8 +53,8 @@ public class Mesh {
     new Thread(Net::flushMesh).start();
     Net.ping(Net.openChat==null?"":Net.openChat);
     new Thread(() -> {
-      try{ BufferedReader r=new BufferedReader(new InputStreamReader(in,"UTF-8")); String l;
-        while((l=r.readLine())!=null) onPacket(l,k); }catch(Exception e){}
+      try{ Reader r=new BufferedReader(new InputStreamReader(in,"UTF-8")); String l;
+        while((l=readLineMax(r,MAX_LINE))!=null) onPacket(l,k); }catch(Exception e){}
       conns.remove(k); active.remove(key); try{ cl.close(); }catch(Exception e){}
       Net.ping(Net.openChat==null?"":Net.openChat);
     }).start();

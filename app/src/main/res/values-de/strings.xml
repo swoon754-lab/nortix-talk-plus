@@ -131,6 +131,7 @@
   <string name="story_hint">Schreibe etwas…</string>
   <string name="story_post">Posten</string>
   <string name="story_posted">Story gepostet. Kontakte sehen sie 24 Stunden lang.</string>
+  <string name="story_posted_for">Story gepostet. Sichtbar für: %1$s.</string>
   <string name="story_fail">Story konnte nicht hochgeladen werden</string>
   <string name="story_delete">Diese Story löschen?</string>
   <string name="delete_me">Für mich löschen</string>

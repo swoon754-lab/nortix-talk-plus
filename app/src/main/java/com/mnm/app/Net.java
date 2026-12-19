@@ -79,8 +79,10 @@ public class Net {
   /** Worldwide calls switch. Off = calls stay inside one local network, no public IP is ever looked up or shared. */
   /** Built-in relay shipped with the app (like Session does): one server per line, same format as in settings. Put YOUR coturn here before building, e.g. "turn:turn.example.org:3478 user pass". */
   static String defaultIce(){
-    String h=Conn.ip4(217,196,165,51);
-    return h.isEmpty()?"":"turn:"+h+":3478?transport=udp lockq a44a56c537e3bfeb3e028b76\nturn:"+h+":3478?transport=tcp lockq a44a56c537e3bfeb3e028b76"; }
+    String h=BuildConfig.NORTIX_TURN_HOST, u=BuildConfig.NORTIX_TURN_USER, p=BuildConfig.NORTIX_TURN_PASS;   // set at build time (gradle property / env), not kept in the source
+    if(h==null||h.isEmpty()) return "";
+    String cred=(u==null||u.isEmpty())?"":" "+u+" "+p;
+    return "turn:"+h+":3478?transport=udp"+cred+"\nturn:"+h+":3478?transport=tcp"+cred; }
   static boolean worldCalls(){ return Store.b("wcalls",true); }
   /** "Relay only": all media goes through my TURN server, the other side never sees my IP (needs a TURN server in the list). */
   static boolean relayOnly(){ return Store.b("wrelay",false); }
@@ -1556,11 +1558,16 @@ public class Net {
   // ---------- stories ----------
   static void toast(final int res){
     new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(Store.ctx,res,android.widget.Toast.LENGTH_LONG).show()); }
-  /** Posts a story (photo and/or text card) on my account: it is sent, end-to-end encrypted, to every contact and lives 24 hours. */
-  static void postStory(final String text,final int bg,final byte[] img){
+  static void toastText(final String text){
+    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(Store.ctx,text,android.widget.Toast.LENGTH_LONG).show()); }
+  /** Posts a story (photo and/or text card) on my account: it is sent, end-to-end encrypted, to every contact; it lives 5 min ... 24 hours (the chosen time). */
+  static void postStory(final String text,final int bg,final byte[] img){ postStory(text,bg,img,86400); }
+  /** lifeSec: how long contacts can see it (5 min ... 24 h). */
+  static void postStory(final String text,final int bg,final byte[] img,final int lifeSec){
+    final long life=Store.clampLife(lifeSec);
     new Thread(() -> { try{
       String id=UUID.randomUUID().toString(); long ts=System.currentTimeMillis(); String tx=trim(text==null?"":text,300);
-      JSONObject s=new JSONObject().put("id",id).put("au",Store.id()).put("ts",ts).put("exp",ts+Store.STORY_LIFE).put("text",tx).put("bg",bg).put("seen",1);
+      JSONObject s=new JSONObject().put("id",id).put("au",Store.id()).put("ts",ts).put("exp",ts+life*1000L).put("text",tx).put("bg",bg).put("seen",1);
       String mk=null,u=null;
       if(img!=null){
         if(img.length>MAXF){ toast(R.string.too_big); return; }
@@ -1569,16 +1576,16 @@ public class Net {
       Store.addStory(s); ping(Store.id());
       Iterator<String> it=Store.contacts().keys();
       while(it.hasNext()){
-        JSONObject pl=new JSONObject().put("t","s").put("id",id).put("text",tx).put("bg",bg);
+        JSONObject pl=new JSONObject().put("t","s").put("id",id).put("text",tx).put("bg",bg).put("life",life);
         if(u!=null) pl.put("k","img").put("u",u).put("mk",mk);
         post(it.next(),pl); }
-      toast(R.string.story_posted);
+      toastText(Store.ctx.getString(R.string.story_posted_for,Store.ttlLabel(Store.ctx,(int)life)));      // the chosen time, in the app language
     }catch(Exception e){} }).start(); }
   static void storyIn(String from,JSONObject j) throws Exception {
-    long now=System.currentTimeMillis(); long ts=Math.min(j.optLong("ts",now),now); if(now-ts>=Store.STORY_LIFE) return;
+    long now=System.currentTimeMillis(); long ts=Math.min(j.optLong("ts",now),now); final long lifeMs=Store.clampLife(j.optLong("life",86400))*1000L; if(now-ts>=lifeMs) return;
     final String id=j.getString("id");
     boolean img=j.has("k")&&j.has("u")&&j.has("mk");
-    JSONObject s=new JSONObject().put("id",id).put("au",from).put("ts",ts).put("exp",ts+Store.STORY_LIFE).put("text",trim(j.optString("text"),300)).put("bg",j.optInt("bg",0xFF1B6B47)).put("seen",0);
+    JSONObject s=new JSONObject().put("id",id).put("au",from).put("ts",ts).put("exp",ts+lifeMs).put("text",trim(j.optString("text"),300)).put("bg",j.optInt("bg",0xFF1B6B47)).put("seen",0);
     if(img) s.put("k","img");
     if(!Store.addStory(s)) return;
     if(img){

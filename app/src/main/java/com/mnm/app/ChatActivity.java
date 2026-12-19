@@ -62,7 +62,6 @@ public class ChatActivity extends BaseAct {
   final DateFormat df=DateFormat.getDateInstance(DateFormat.MEDIUM);
 
   ActivityResultLauncher<String> pickPhotos=registerForActivityResult(new ActivityResultContracts.GetMultipleContents(),this::onPhotos);
-  ActivityResultLauncher<String> pickEditPhoto=registerForActivityResult(new ActivityResultContracts.GetContent(),this::onPhoto);
   ActivityResultLauncher<String> pickVideo=registerForActivityResult(new ActivityResultContracts.GetContent(),this::onVideoPicked);
   ActivityResultLauncher<Intent> sentLauncher=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{ if(r.getResultCode()==RESULT_OK){ clearReply(); load(); } });
   ActivityResultLauncher<String> pickFile=registerForActivityResult(new ActivityResultContracts.GetContent(),u->sendUri(u,"file"));
@@ -358,7 +357,7 @@ public class ChatActivity extends BaseAct {
     return new String[0]; }
   void openLink(String u){
     if(!u.matches("(?i)^[a-z][a-z0-9+.-]*://.*")) u="https://"+u;
-    if(!u.toLowerCase().startsWith("http")) return;                  // only web links
+    if(!u.toLowerCase(Locale.ROOT).startsWith("http://")&&!u.toLowerCase(Locale.ROOT).startsWith("https://")) return;   // only http(s) links
     Uri uri=Uri.parse(u); String host=uri.getHost()==null?"":uri.getHost().toLowerCase();
     for(String p:appsFor(host)){                                     // the social network's own app first
       try{ startActivity(new Intent(Intent.ACTION_VIEW,uri).setPackage(p)); return; }catch(Exception e){} }
@@ -929,22 +928,13 @@ public class ChatActivity extends BaseAct {
       while((n=in.read(b))>0){ tot+=n; if(tot>cap){ in.close(); o.close(); f.delete(); return null; } o.write(b,0,n); }
       in.close(); o.close(); return f.getPath();
     }catch(Exception e){ return null; } }
-  void onPhoto(final Uri u){
-    if(u==null) return;
-    new Thread(() -> { try{
-      BitmapFactory.Options o=new BitmapFactory.Options(); o.inJustDecodeBounds=true;
-      BitmapFactory.decodeStream(getContentResolver().openInputStream(u),null,o);
-      int ss=1; while(Math.max(o.outWidth,o.outHeight)/ss>1600) ss*=2;
-      BitmapFactory.Options o2=new BitmapFactory.Options(); o2.inSampleSize=ss;
-      Bitmap b=BitmapFactory.decodeStream(getContentResolver().openInputStream(u),null,o2);
-      int ori=ExifInterface.ORIENTATION_NORMAL;
-      try{ ori=new ExifInterface(getContentResolver().openInputStream(u)).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL); }catch(Exception e){}
-      Matrix mx=new Matrix();
-      if(ori==ExifInterface.ORIENTATION_ROTATE_90) mx.postRotate(90); else if(ori==ExifInterface.ORIENTATION_ROTATE_180) mx.postRotate(180); else if(ori==ExifInterface.ORIENTATION_ROTATE_270) mx.postRotate(270);
-      if(!mx.isIdentity()) b=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),mx,true);
-      File in=new File(getCacheDir(),"edit_in.jpg"); FileOutputStream fo=new FileOutputStream(in); b.compress(Bitmap.CompressFormat.JPEG,88,fo); fo.close();
-      final String path=in.getPath(); runOnUiThread(() -> launchEditor(path,null));
-    }catch(Exception e){} }).start(); }
+  /** Video editor result: the edited (or untouched) file goes to the normal preview/send screen. */
+  ActivityResultLauncher<Intent> videoEditLauncher=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{
+    if(r.getResultCode()!=RESULT_OK||r.getData()==null) return;
+    String out=r.getData().getStringExtra("out"); if(out==null||!new File(out).exists()) return;
+    openComposer("vid",new ArrayList<>(java.util.Collections.singletonList(out))); });
+  void launchVideoEditor(String path){
+    videoEditLauncher.launch(new Intent(this,VideoEditActivity.class).putExtra("in",path).putExtra("out",new File(getCacheDir(),"edit_vid_"+System.currentTimeMillis()+".mp4").getPath())); }
   /** Opens the photo editor (crop + text). editId != null = re-editing a photo that is already in this chat (Saved messages). */
   void launchEditor(String path,String editId){
     editingId=editId;
@@ -1429,27 +1419,47 @@ public class ChatActivity extends BaseAct {
     final HorizontalScrollView stripSc=new HorizontalScrollView(this); stripSc.setHorizontalScrollBarEnabled(false);
     final LinearLayout strip=new LinearLayout(this); strip.setGravity(Gravity.CENTER_VERTICAL);
     strip.setPadding(UI.dp(this,10),0,UI.dp(this,4),0); stripSc.addView(strip);
-    final TextView sendBtn=UI.tv(this,"",12,UI.DARKTXT,true); sendBtn.setGravity(Gravity.CENTER);
-    android.graphics.drawable.GradientDrawable sendBg=new android.graphics.drawable.GradientDrawable();
-    sendBg.setShape(android.graphics.drawable.GradientDrawable.OVAL); sendBg.setColor(UI.ACC); sendBtn.setBackground(sendBg);
-    sendBtn.setPadding(UI.dp(this,12),UI.dp(this,10),UI.dp(this,12),UI.dp(this,10));
+    final TextView sendBtn=UI.tv(this,getString(R.string.send),13,UI.DARKTXT,true); sendBtn.setGravity(Gravity.CENTER);
+    sendBtn.setBackground(UI.ripple(this,UI.rr(this,UI.ACC,24),24));
+    sendBtn.setPadding(UI.dp(this,16),UI.dp(this,10),UI.dp(this,16),UI.dp(this,10));
+    sendBtn.setMinWidth(UI.dp(this,120));
     sendBtn.setVisibility(View.GONE);
+    final TextView editBtn=UI.tv(this,getString(R.string.edit),13,UI.DARKTXT,true); editBtn.setGravity(Gravity.CENTER);
+    editBtn.setBackground(UI.ripple(this,UI.rr(this,UI.ACC,24),24));
+    editBtn.setPadding(UI.dp(this,16),UI.dp(this,10),UI.dp(this,16),UI.dp(this,10));
+    editBtn.setMinWidth(UI.dp(this,120));
+    editBtn.setVisibility(View.GONE);
+    LinearLayout btns=new LinearLayout(this); btns.setOrientation(LinearLayout.VERTICAL); btns.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams b1=new LinearLayout.LayoutParams(-2,-2); b1.topMargin=UI.dp(this,4); b1.bottomMargin=UI.dp(this,4); btns.addView(sendBtn,b1);
+    LinearLayout.LayoutParams b2=new LinearLayout.LayoutParams(-2,-2); b2.topMargin=UI.dp(this,4); b2.bottomMargin=UI.dp(this,4); btns.addView(editBtn,b2);
     LinearLayout stripRow=new LinearLayout(this); stripRow.setGravity(Gravity.CENTER_VERTICAL);
     stripRow.addView(stripSc,new LinearLayout.LayoutParams(0,-2,1));
-    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,UI.dp(this,58)); sp.rightMargin=UI.dp(this,10);
-    stripRow.addView(sendBtn,sp);
+    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-1); sp.rightMargin=UI.dp(this,10);
+    stripRow.addView(btns,sp);
     sheet.addView(stripRow,new LinearLayout.LayoutParams(-1,UI.dp(this,104)));
 
     final Runnable update=()->{
       int n=picked.size();
       sendBtn.setVisibility(n==0?View.GONE:View.VISIBLE);
-      sendBtn.setText(getString(R.string.attach_send_count,n));
+      boolean canEdit=false;
+      if(n==1){ try{ String ty=getContentResolver().getType(picked.iterator().next()); canEdit=ty!=null&&(ty.startsWith("image/")||ty.startsWith("video/")); }catch(Exception e){} }
+      editBtn.setVisibility(canEdit?View.VISIBLE:View.GONE);
     };
     sendBtn.setOnClickListener(v->{ closeAttach(); onMediaPicked(new ArrayList<>(picked)); });
+    editBtn.setOnClickListener(v->{
+      if(picked.size()!=1) return;
+      final Uri u=picked.iterator().next(); closeAttach();
+      String ty=null; try{ ty=getContentResolver().getType(u); }catch(Exception e){}
+      if(ty!=null&&ty.startsWith("video/")){                                   // video: timeline (cut) + sound on/off
+        if(sizeOf(u)>MAX_MB){ Toast.makeText(this,getString(R.string.attach_too_big,25),Toast.LENGTH_LONG).show(); return; }
+        new Thread(() -> { String p=saveVideo(u); runOnUiThread(() -> { if(p==null) Toast.makeText(me,R.string.too_big,Toast.LENGTH_LONG).show(); else launchVideoEditor(p); }); }).start();
+        return; }
+      new Thread(() -> { String p=savePhoto(u); runOnUiThread(() -> { if(p!=null) launchEditor(p,null); }); }).start();
+    });
 
     final Runnable[] fill={null};
     fill[0]=()->{
-      strip.removeAllViews(); picked.clear(); sendBtn.setVisibility(View.GONE);
+      strip.removeAllViews(); picked.clear(); sendBtn.setVisibility(View.GONE); editBtn.setVisibility(View.GONE);
       FrameLayout camCell=new FrameLayout(this); camCell.setBackground(UI.rr(this,0xFF2B2B2B,12));
       camCell.addView(Icons.button(this,Icons.CAMERA,48,false,0,UI.WHITE),new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
       camCell.setOnClickListener(v->{ closeAttach(); showCameraChooser(); });
@@ -1510,31 +1520,30 @@ public class ChatActivity extends BaseAct {
       }
     };
 
-    GridView grid=new GridView(this); grid.setNumColumns(5);
-    grid.setHorizontalSpacing(UI.dp(this,4)); grid.setPadding(UI.dp(this,8),UI.dp(this,8),UI.dp(this,8),0);
-    final int[] colors={0xFF3D5AFE,0xFF26A69A,0xFFFFA726,0xFFEF5350,0xFFAB47BC};
-    final int[] icons={Icons.IMAGE,Icons.CLIP,Icons.CAMERA,Icons.BRUSH,Icons.CHECK};
+    GridView grid=new GridView(this); grid.setNumColumns(4);
+    grid.setHorizontalSpacing(UI.dp(this,6)); grid.setPadding(UI.dp(this,10),UI.dp(this,8),UI.dp(this,10),0);
+    final int[] colors={0xFF3D5AFE,0xFF26A69A,0xFFFFA726,0xFFAB47BC};
+    final int[] icons={Icons.IMAGE,Icons.CLIP,Icons.CAMERA,Icons.CHECK};
     final String[] labels={getString(R.string.attach_gallery),getString(R.string.attach_files),
-      getString(R.string.attach_camera),getString(R.string.photo_edit_btn),getString(R.string.poll)};
+      getString(R.string.attach_camera),getString(R.string.poll)};
     final Runnable[] acts={
       ()->{ closeAttach(); openMediaPicker(); },
       ()->{ closeAttach(); pickDocs.launch(new Intent(Intent.ACTION_OPEN_DOCUMENT)
              .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
              .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); },
       ()->{ closeAttach(); showCameraChooser(); },
-      ()->{ closeAttach(); pickEditPhoto.launch("image/*"); },
       ()->{ closeAttach(); openPollDialog(); }
     };
     grid.setAdapter(new BaseAdapter(){
-      public int getCount(){ return 5; }
+      public int getCount(){ return 4; }
       public Object getItem(int i){ return i; }
       public long getItemId(int i){ return i; }
       public View getView(int pos,View cv,ViewGroup p){
         LinearLayout box=new LinearLayout(me); box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL); box.setPadding(0,UI.dp(me,4),0,UI.dp(me,6));
-        box.addView(Icons.button(me,icons[pos],54,true,colors[pos],UI.DARKTXT));
-        TextView lb=UI.tv(me,labels[pos],10,Look.barText(),false);
-        lb.setGravity(Gravity.CENTER); lb.setPadding(0,UI.dp(me,5),0,0); lb.setMaxLines(2); lb.setEllipsize(null);
+        box.addView(Icons.button(me,icons[pos],56,true,colors[pos],UI.DARKTXT));
+        TextView lb=UI.tv(me,labels[pos],11,Look.barText(),false);
+        lb.setGravity(Gravity.CENTER); lb.setPadding(0,UI.dp(me,6),0,0);
         box.addView(lb); return box; }
     });
     grid.setOnItemClickListener((p,v,pos,id)->acts[pos].run());
@@ -1743,7 +1752,7 @@ public class ChatActivity extends BaseAct {
     }
     TextView vv=UI.tv(me,getString(ended?R.string.poll_final:R.string.poll_view_votes),fs,UI.ACC,true);
     vv.setGravity(Gravity.CENTER);
-    vv.setBackground(UI.rr(me,0x22000000,16));
+    vv.setBackground(UI.ripple(me,UI.rr(me,0xFF000000,16),16));      // solid black: readable on yellow (own) and dark (received) bubbles
     vv.setPadding(UI.dp(me,10),UI.dp(me,9),UI.dp(me,10),UI.dp(me,9));
     vv.setOnClickListener(v->openPollResults(pid,q,opts,cnt,total,author));
     LinearLayout.LayoutParams vlp=new LinearLayout.LayoutParams(-1,-2); vlp.topMargin=UI.dp(me,8);
@@ -1841,10 +1850,12 @@ public class ChatActivity extends BaseAct {
   }
 
   void sendRemoteGif(final String gifUrl) {
+    if(gifUrl==null||!gifUrl.startsWith("https://")) return;
     Toast.makeText(this, "⬇ GIF...", Toast.LENGTH_SHORT).show();
     new Thread(() -> {
       try {
         java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(gifUrl).openConnection();
+        conn.setInstanceFollowRedirects(false);
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(15000);
         conn.setRequestProperty("User-Agent", "Mozilla/5.0");
@@ -1854,7 +1865,8 @@ public class ChatActivity extends BaseAct {
         try (java.io.InputStream in = conn.getInputStream(); java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
           byte[] buf = new byte[8192];
           int n;
-          while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+          long tot = 0;
+          while ((n = in.read(buf)) > 0) { tot += n; if (tot > 8L * 1024 * 1024) { fos.close(); out.delete(); return; } fos.write(buf, 0, n); }
         }
         if (out.length() < 100) return;
         final Uri u = shareCacheFile(out);

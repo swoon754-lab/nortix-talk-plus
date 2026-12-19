@@ -161,6 +161,7 @@
   <string name="story_hint">Write something…</string>
   <string name="story_post">Post</string>
   <string name="story_posted">Story posted. Contacts can see it for 24 hours.</string>
+  <string name="story_posted_for">Story posted. Visible for: %1$s.</string>
   <string name="story_fail">Could not upload the story</string>
   <string name="story_delete">Delete this story?</string>
   <string name="server_hint">https://65.20.117.154, https://second-server (up to 8)</string>

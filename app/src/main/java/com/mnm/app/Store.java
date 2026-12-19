@@ -564,6 +564,10 @@ public class Store {
 
   // ---- stories (24 h, visible to contacts) ----
   static final long STORY_LIFE=24L*3600000L;
+  /** How long a story can stay visible: 5 min ... 24 h. */
+  static final int[] STORY_STEPS={300,600,900,1800,3600,7200,10800,21600,43200,86400};
+  static long clampLife(long sec){ return Math.max(300L,Math.min(86400L,sec)); }
+  static int storyStep(){ int v=p.getInt("story_life",86400); for(int i=0;i<STORY_STEPS.length;i++) if(STORY_STEPS[i]==v) return i; return STORY_STEPS.length-1; }
   static synchronized JSONArray stories(){ try{ return new JSONArray(p.getString("sty","[]")); }catch(Exception e){ return new JSONArray(); } }
   static synchronized boolean addStory(JSONObject s){
     try{

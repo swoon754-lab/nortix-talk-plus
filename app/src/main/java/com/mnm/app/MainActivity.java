@@ -50,7 +50,7 @@ public class MainActivity extends BaseAct {
   ActivityResultLauncher<String> pickStory=registerForActivityResult(new ActivityResultContracts.GetContent(),this::onStoryPhoto);
   ActivityResultLauncher<Intent> storyEdit=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{
     if(r.getResultCode()!=RESULT_OK||r.getData()==null) return; final String out=r.getData().getStringExtra("out"); if(out==null) return;
-    new Thread(() -> { try{ byte[] b=Net.readAll(new File(out)); new File(out).delete(); Net.postStory("",0,b); }catch(Exception e){} }).start(); });
+    new Thread(() -> { try{ final byte[] b=Net.readAll(new File(out)); new File(out).delete(); runOnUiThread(() -> Stories.photoPost(this,b)); }catch(Exception e){} }).start(); });
   void onStoryPhoto(final Uri u){
     if(u==null) return;
     new Thread(() -> { final String in=UI.prepPhoto(this,u,"story_in.jpg",1600); if(in==null) return;
@@ -184,16 +184,18 @@ public class MainActivity extends BaseAct {
   }
 
   boolean has(String p){ return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED; }
+  /** Android 13+ has NEARBY_WIFI_DEVICES (neverForLocation): precise location is only needed up to API 32. */
+  static boolean needLoc(){ return Build.VERSION.SDK_INT<33; }
   void perms(){
     List<String> l=new ArrayList<>();
-    if(!has(Manifest.permission.ACCESS_FINE_LOCATION)) l.add(Manifest.permission.ACCESS_FINE_LOCATION);
+    if(needLoc()&&!has(Manifest.permission.ACCESS_FINE_LOCATION)) l.add(Manifest.permission.ACCESS_FINE_LOCATION);
     if(Build.VERSION.SDK_INT>=31) for(String p:new String[]{"android.permission.BLUETOOTH_CONNECT","android.permission.BLUETOOTH_SCAN","android.permission.BLUETOOTH_ADVERTISE"}) if(!has(p)) l.add(p);
     if(Build.VERSION.SDK_INT>=33) for(String p:new String[]{"android.permission.NEARBY_WIFI_DEVICES","android.permission.POST_NOTIFICATIONS"}) if(!has(p)) l.add(p);
     if(l.isEmpty()||Store.b("asked",false)) return;          // ask once, never nag
     Store.pb("asked",true); requestPermissions(l.toArray(new String[0]),1); }
   void meshGo(){
     if(Mesh.enabled) LanMesh.start(getApplicationContext());                    // same-Wi-Fi link needs no permission
-    if(!Mesh.enabled||!has(Manifest.permission.ACCESS_FINE_LOCATION)) return;
+    if(!Mesh.enabled||(needLoc()&&!has(Manifest.permission.ACCESS_FINE_LOCATION))) return;
     if(Build.VERSION.SDK_INT>=31&&!has("android.permission.BLUETOOTH_CONNECT")) return;
     Mesh.start(getApplicationContext()); }
   @Override public void onRequestPermissionsResult(int rc,String[] p,int[] r){ super.onRequestPermissionsResult(rc,p,r); meshGo(); }

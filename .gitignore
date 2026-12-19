@@ -10,3 +10,10 @@ keystore.properties
 /build
 /app/build
 /app/release
+
+*.keystore
+*.pem
+*.key
+.env
+google-services.json
+*.p8

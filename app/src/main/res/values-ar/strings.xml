@@ -140,6 +140,7 @@
   <string name="story_hint">اكتب شيئاً…</string>
   <string name="story_post">نشر</string>
   <string name="story_posted">تم نشر القصة. ستظهر لجهات الاتصال لمدة 24 ساعة.</string>
+  <string name="story_posted_for">تم نشر القصة. مدة العرض: %1$s.</string>
   <string name="story_fail">تعذر رفع القصة</string>
   <string name="story_delete">حذف هذه القصة؟</string>
   <string name="server_hint">https://65.20.117.154, https://second-server (حتى 8)</string>

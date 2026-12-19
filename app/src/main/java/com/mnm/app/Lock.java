@@ -2,6 +2,8 @@ package com.mnm.app;
 import android.util.Base64;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import android.os.SystemClock;
+import android.provider.Settings;
 
 /**
  * App passcode (like a phone lock): 4-12 digits, checked before the app shows anything.
@@ -35,21 +37,27 @@ public class Lock {
   static void set(String pin) throws Exception {
     byte[] salt=new byte[16]; new SecureRandom().nextBytes(salt);
     Store.p.edit().putString("pin_s",Base64.encodeToString(salt,Base64.NO_WRAP)).putString("pin_h",Base64.encodeToString(kdf(pin,salt),Base64.NO_WRAP))
-      .putInt("pin_n",pin.length()).putInt("pin_f",0).putLong("pin_until",0).commit();
+      .putInt("pin_n",pin.length()).putInt("pin_f",0).putLong("pin_until",0).putLong("pin_el",0).commit();
     locked=false; }
   static void clear(){
-    Store.p.edit().remove("pin_s").remove("pin_h").remove("pin_n").remove("pin_f").remove("pin_until").remove("pin_auto").commit(); locked=false; }
+    Store.p.edit().remove("pin_s").remove("pin_h").remove("pin_n").remove("pin_f").remove("pin_until").remove("pin_el").remove("pin_bc").remove("pin_auto").commit(); locked=false; }
   /** Milliseconds the user still has to wait after too many wrong tries (0 = may try). */
-  static long waitMs(){ return Math.max(0,Store.p.getLong("pin_until",0)-System.currentTimeMillis()); }
+  static long waitMs(){
+    long until=Store.p.getLong("pin_until",0); if(until<=0) return 0;
+    long el=Store.p.getLong("pin_el",0), bc=Store.p.getLong("pin_bc",-1);
+    if(el>0&&bc!=-1&&bc==bootCount()) return Math.max(0,el-SystemClock.elapsedRealtime());      // same boot: monotonic clock, changing the date does not help
+    return Math.max(0,until-System.currentTimeMillis()); }
+  static long bootCount(){ try{ return Settings.Global.getInt(Store.ctx.getContentResolver(),"boot_count",-1); }catch(Throwable t){ return -1; } }
   /** Checks a PIN and keeps the failure counter: 5 wrong tries -> 30 s, then 1 min, 5 min, 15 min between tries. */
   static synchronized boolean check(String pin){
     if(!enabled()) return true;
     if(waitMs()>0) return false;
     try{
       byte[] salt=Base64.decode(Store.s("pin_s",""),Base64.NO_WRAP), want=Base64.decode(Store.s("pin_h",""),Base64.NO_WRAP);
-      if(MessageDigest.isEqual(want,kdf(pin,salt))){ Store.p.edit().putInt("pin_f",0).putLong("pin_until",0).apply(); return true; }
+      if(MessageDigest.isEqual(want,kdf(pin,salt))){ Store.p.edit().putInt("pin_f",0).putLong("pin_until",0).putLong("pin_el",0).apply(); return true; }
     }catch(Exception e){}
     int f=Store.i("pin_f",0)+1; long wait=f<5?0:f==5?30000L:f==6?60000L:f==7?300000L:900000L;
-    Store.p.edit().putInt("pin_f",f).putLong("pin_until",wait>0?System.currentTimeMillis()+wait:0).commit();
+    Store.p.edit().putInt("pin_f",f).putLong("pin_until",wait>0?System.currentTimeMillis()+wait:0)
+      .putLong("pin_el",wait>0?SystemClock.elapsedRealtime()+wait:0).putLong("pin_bc",bootCount()).commit();
     return false; }
 }

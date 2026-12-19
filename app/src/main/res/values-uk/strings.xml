@@ -161,6 +161,7 @@
   <string name="story_hint">Напишіть щось…</string>
   <string name="story_post">Опублікувати</string>
   <string name="story_posted">Історію опубліковано. Контакти бачитимуть її 24 години.</string>
+  <string name="story_posted_for">Історію опубліковано. Час показу: %1$s.</string>
   <string name="story_fail">Не вдалося завантажити історію</string>
   <string name="story_delete">Видалити цю історію?</string>
   <string name="server_hint">https://65.20.117.154, https://другий-сервер (до 8)</string>

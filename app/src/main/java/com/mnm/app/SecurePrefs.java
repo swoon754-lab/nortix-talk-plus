@@ -46,6 +46,8 @@ public class SecurePrefs implements SharedPreferences {
       // Keystore broken on this phone (rare). Do not lock the user out: keep a random key in app-private storage instead.
       hardware=false; String p=v.getString("dek_sw",null);
       if(p!=null) return Base64.decode(p,Base64.NO_WRAP);
+      // A Keystore-wrapped key exists but cannot be unwrapped now: a NEW key would orphan every stored value (and later overwrite them). Stop instead of silently continuing.
+      if(w!=null) throw new IllegalStateException("keystore key unavailable; stored data kept untouched");
       byte[] d=new byte[32]; RNG.nextBytes(d); v.edit().putString("dek_sw",Base64.encodeToString(d,Base64.NO_WRAP)).commit(); return d; } }
   static SecretKey kek() throws Exception {
     KeyStore ks=KeyStore.getInstance("AndroidKeyStore"); ks.load(null);

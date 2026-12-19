@@ -35,10 +35,13 @@ public class DonateActivity extends BaseAct {
     s.setAllowFileAccessFromFileURLs(false); s.setAllowUniversalAccessFromFileURLs(false);
     s.setSupportMultipleWindows(false); s.setJavaScriptCanOpenWindowsAutomatically(false);
     s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    if(android.os.Build.VERSION.SDK_INT>=26) s.setSafeBrowsingEnabled(true);
     CookieManager.getInstance().setAcceptThirdPartyCookies(w,true);               // 3-D Secure of some banks
     w.setWebViewClient(new WebViewClient(){
       @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){ return !"https".equals(r.getUrl().getScheme()); }   // block intent:, file:, http: ...
       @Override public boolean shouldOverrideUrlLoading(WebView v,String u){ return u==null||!u.startsWith("https://"); }
+      @Override public void onReceivedSslError(WebView v,android.webkit.SslErrorHandler h,android.net.http.SslError e){ h.cancel(); }   // never proceed on a bad certificate
+      @Override public boolean onRenderProcessGone(WebView v,android.webkit.RenderProcessGoneDetail d){ finish(); return true; }
       @Override public void onPageStarted(WebView v,String u,Bitmap f){ bar.setVisibility(View.VISIBLE); }
       @Override public void onPageFinished(WebView v,String u){ bar.setVisibility(View.GONE); } });
     w.setWebChromeClient(new android.webkit.WebChromeClient(){ @Override public void onProgressChanged(WebView v,int p){ bar.setProgress(p); } });
@@ -48,6 +51,6 @@ public class DonateActivity extends BaseAct {
   @Override public void onBackPressed(){ if(w!=null&&w.canGoBack()) w.goBack(); else super.onBackPressed(); }
 
   @Override protected void onDestroy(){
-    if(w!=null){ try{ w.stopLoading(); w.clearCache(true); w.clearHistory(); CookieManager.getInstance().removeAllCookies(null); ((ViewGroup)w.getParent()).removeView(w); w.destroy(); }catch(Exception e){} w=null; }
+    if(w!=null){ try{ w.stopLoading(); w.clearCache(true); w.clearHistory(); CookieManager.getInstance().removeAllCookies(null); android.webkit.WebStorage.getInstance().deleteAllData(); ((ViewGroup)w.getParent()).removeView(w); w.destroy(); }catch(Exception e){} w=null; }
     super.onDestroy(); }
 }

@@ -65,14 +65,16 @@ final class Conn {
 
   // ---------------- TLS with a pinned public key ----------------
   static SSLSocketFactory factory() throws Exception {
-    final byte[] pin=Base64.decode(BuildConfig.NORTIX_PIN,Base64.DEFAULT);
+    final List<byte[]> pins=new ArrayList<>();
+    for(String ps:BuildConfig.NORTIX_PIN.split(",")){ ps=ps.trim(); if(!ps.isEmpty()) pins.add(Base64.decode(ps,Base64.DEFAULT)); }   // several pins allowed: current + backup key
     TrustManager tm=new X509TrustManager(){
       public void checkClientTrusted(X509Certificate[] c,String a) throws CertificateException { throw new CertificateException("client"); }
       public void checkServerTrusted(X509Certificate[] c,String a) throws CertificateException {
         try{ if(c==null||c.length==0) throw new CertificateException("empty");
           c[0].checkValidity();
           byte[] d=MessageDigest.getInstance("SHA-256").digest(c[0].getPublicKey().getEncoded());
-          if(!MessageDigest.isEqual(pin,d)) throw new CertificateException("pin");
+          boolean okPin=false; for(byte[] pin:pins) if(MessageDigest.isEqual(pin,d)) okPin=true;
+          if(!okPin) throw new CertificateException("pin");
         }catch(CertificateException e){ throw e; }catch(Exception e){ throw new CertificateException(e); } }
       public X509Certificate[] getAcceptedIssuers(){ return new X509Certificate[0]; } };
     SSLContext ctx=SSLContext.getInstance("TLS"); ctx.init(null,new TrustManager[]{tm},new SecureRandom()); return ctx.getSocketFactory(); }

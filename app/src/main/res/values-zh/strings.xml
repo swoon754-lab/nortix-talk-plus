@@ -140,6 +140,7 @@
   <string name="story_hint">写点什么…</string>
   <string name="story_post">发布</string>
   <string name="story_posted">动态已发布，联系人可在 24 小时内查看。</string>
+  <string name="story_posted_for">动态已发布。可见时长：%1$s。</string>
   <string name="story_fail">动态上传失败</string>
   <string name="story_delete">删除此动态？</string>
   <string name="server_hint">https://65.20.117.154, https://second-server（最多 8 个）</string>

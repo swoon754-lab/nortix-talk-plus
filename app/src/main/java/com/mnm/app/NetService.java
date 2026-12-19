@@ -53,7 +53,7 @@ public class NetService extends Service {
     }
     Mesh.enabled=Store.b("mesh",true);
     if(Mesh.enabled) LanMesh.start(getApplicationContext());
-    if(Mesh.enabled && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED) Mesh.start(getApplicationContext());
+    if(Mesh.enabled && (!MainActivity.needLoc() || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)) Mesh.start(getApplicationContext());
     return START_STICKY;
   }
 }

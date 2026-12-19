@@ -68,6 +68,24 @@ public class Stories {
     new AlertDialog.Builder(a).setItems(Icons.items(a,new String[]{"📷  "+a.getString(R.string.story_photo),"✍  "+a.getString(R.string.story_text)}),(d,i)->{
       if(i==0) a.pickStory.launch("image/*"); else textStory(a); }).show(); }
 
+  /** The minimal time strip with its label (e.g. "⏱ 6 h"). life[0] holds the chosen seconds. */
+  static View lifeView(final Activity a,final int[] life){
+    LinearLayout col=new LinearLayout(a); col.setOrientation(LinearLayout.VERTICAL); col.setPadding(0,UI.dp(a,14),0,0);
+    final TextView lbl=UI.tv(a,"",14,UI.WHITE,true); lbl.setGravity(Gravity.CENTER);
+    int cur=Store.storyStep(); life[0]=Store.STORY_STEPS[cur]; lbl.setText("⏱  "+Store.ttlLabel(a,life[0]));
+    LifeBar bar=new LifeBar(a,Store.STORY_STEPS,cur);
+    bar.listener=i->{ life[0]=Store.STORY_STEPS[i]; lbl.setText("⏱  "+Store.ttlLabel(a,life[0])); };
+    col.addView(lbl); col.addView(bar,new LinearLayout.LayoutParams(-1,-2));
+    TextView hint=UI.tv(a,Tx.s(a,"Скільки часу історія буде видима","How long the story stays visible"),12,UI.GRAY,false); hint.setGravity(Gravity.CENTER); col.addView(hint);
+    return col; }
+  /** After the photo editor: choose the time, then post. */
+  static void photoPost(final Activity a,final byte[] img){
+    final int[] life={86400};
+    LinearLayout box=new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL); int pd=UI.dp(a,20); box.setPadding(pd,UI.dp(a,6),pd,UI.dp(a,6)); box.addView(lifeView(a,life));
+    new AlertDialog.Builder(a).setTitle(R.string.story_photo).setView(box)
+      .setPositiveButton(R.string.story_post,(d,w)->{ Store.p.edit().putInt("story_life",life[0]).apply(); Net.postStory("",0,img,life[0]); })
+      .setNegativeButton(R.string.cancel,null).show(); }
+
   static void textStory(final Activity a){
     LinearLayout box=new LinearLayout(a); box.setOrientation(LinearLayout.VERTICAL); int pd=UI.dp(a,20); box.setPadding(pd,pd,pd,pd);
     final EditText e=new IncogEdit(a); e.setHint(R.string.story_hint); e.setTextSize(22); e.setTextColor(UI.WHITE); e.setHintTextColor(0xAAFFFFFF); e.setGravity(Gravity.CENTER);
@@ -79,8 +97,9 @@ public class Stories {
     for(final int col:BG){ View d=new View(a); d.setBackground(UI.rr(a,col,16)); d.setOnClickListener(v->{ bg[0]=col; e.setBackground(UI.rr(a,col,20)); });
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(UI.dp(a,36),UI.dp(a,36)); lp.rightMargin=UI.dp(a,8); sw.addView(d,lp); }
     box.addView(sw);
+    final int[] life={86400}; box.addView(lifeView(a,life));
     new AlertDialog.Builder(a).setTitle(R.string.story_text).setView(box)
-      .setPositiveButton(R.string.story_post,(d,w)->{ String t=e.getText().toString().trim(); if(!t.isEmpty()) Net.postStory(t,bg[0],null); })
+      .setPositiveButton(R.string.story_post,(d,w)->{ String t=e.getText().toString().trim(); if(!t.isEmpty()){ Store.p.edit().putInt("story_life",life[0]).apply(); Net.postStory(t,bg[0],null,life[0]); } })
       .setNegativeButton(R.string.cancel,null).show(); }
 
   // ---------- viewing ----------

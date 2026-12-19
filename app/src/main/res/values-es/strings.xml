@@ -140,6 +140,7 @@
   <string name="story_hint">Escribe algo…</string>
   <string name="story_post">Publicar</string>
   <string name="story_posted">Historia publicada. Tus contactos la verán durante 24 horas.</string>
+  <string name="story_posted_for">Historia publicada. Visible durante: %1$s.</string>
   <string name="story_fail">No se pudo subir la historia</string>
   <string name="story_delete">¿Eliminar esta historia?</string>
   <string name="server_hint">https://65.20.117.154, https://segundo-servidor (hasta 8)</string>
