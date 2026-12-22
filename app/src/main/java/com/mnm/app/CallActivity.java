@@ -45,6 +45,7 @@ public class CallActivity extends BaseAct {
   int capW=1280, vMax=V_MAX_720, qHi, qLo;
   PeerConnectionFactory f; PeerConnection pc; org.webrtc.AudioTrack track;
   VideoTrack rvt; EglBase egl; SurfaceViewRenderer remoteV, localV; VideoTrack vtrack; VideoCapturer capturer; SurfaceTextureHelper sth; VideoSource vsrc; RtpSender videoSender;
+  boolean noCam;   // the other side is only SHARING HIS SCREEN: do not switch my camera on
   boolean sharing; VideoCapturer screenCapturer; VideoSource screenSource; VideoTrack screenTrack; SurfaceTextureHelper screenSth; android.media.projection.MediaProjectionManager mpm;
   androidx.activity.result.ActivityResultLauncher<Intent> screenLauncher=registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), r->{
     if(r.getResultCode()==RESULT_OK&&r.getData()!=null) startScreenShare(r.getData()); });
@@ -198,7 +199,7 @@ public class CallActivity extends BaseAct {
     if(incoming){
       long ts=0;
       synchronized(CallManager.class){
-        for(JSONObject j:CallManager.pending){ if(j.optString("t").equals("c_offer")){ offer=j.optString("sdp"); ts=j.optLong("ts"); if(j.optInt("vid")==1) video=true; } else if(lanIce(j)) buf.add(ice(j)); }
+        for(JSONObject j:CallManager.pending){ if(j.optString("t").equals("c_offer")){ offer=j.optString("sdp"); ts=j.optLong("ts"); if(j.optInt("vid")==1) video=true; if(j.optInt("scr")==1){ noCam=true; camOn=false; } } else if(lanIce(j)) buf.add(ice(j)); }
         CallManager.pending.clear(); }
       if(offer==null||System.currentTimeMillis()-ts>60000){ ended=true; NetService.callCancel(this); finish(); return; } }
     if(video) speaker=true;
@@ -306,13 +307,22 @@ public class CallActivity extends BaseAct {
     if(video){
       View cam=cbtn(camOn?Icons.VIDEO:Icons.CAMOFF,camOn?btnFill():UI.WHITE,camOn?UI.WHITE:0xFF111111);
       View flip=cbtn(Icons.FLIP,btnFill(),UI.WHITE);
-      cam.setOnClickListener(v->{ camOn=!camOn; if(vtrack!=null) vtrack.setEnabled(camOn); if(localV!=null) localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE); buildControls(); });
+      cam.setOnClickListener(v->{ if(vtrack==null){ if(sharing) return; camOn=true; buildControls(); enableCam(); return; } camOn=!camOn; if(vtrack!=null) vtrack.setEnabled(camOn); if(localV!=null) localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE); buildControls(); });
       flip.setOnClickListener(v->{ if(capturer instanceof CameraVideoCapturer) ((CameraVideoCapturer)capturer).switchCamera(null); frontCam=!frontCam; if(localV!=null) localV.setMirror(frontCam); });
       ctl.addView(cam); ctl.addView(flip); }
     View scr=cbtn("🖥", sharing?btnFill():UI.WHITE, sharing?UI.WHITE:0xFF111111);
     scr.setOnClickListener(v->toggleScreen());
     ctl.addView(scr);
     ctl.addView(sp); ctl.addView(hg); }
+
+  /** Turns my camera on in a call that has no camera track yet (e.g. he shares his screen) and renegotiates. */
+  void enableCam(){
+    if(ended||pc==null||vtrack!=null) return;
+    needMedia(() -> {
+      noCam=false; camOn=true; addCamera(); route(true); buildControls();
+      pc.createOffer(new SdpA(){ @Override public void onCreateSuccess(SessionDescription d){
+        d=tuned(d); localSdp=d.description; refreshEncCode(); pc.setLocalDescription(new SdpA(),d); Net.post(peer,J("t",remoteSet?"c_re":"c_offer","sdp",d.description,"vid",1)); } },new MediaConstraints());
+    }); }
 
   /** Voice call screen: switch this dial into a video call without hanging up. */
   void upgradeVideo(){
@@ -480,7 +490,7 @@ public class CallActivity extends BaseAct {
     AudioSource src=f.createAudioSource(ac);
     track=f.createAudioTrack("a0",src);
     pc.addTrack(track,java.util.Collections.singletonList("s0"));
-    if(video) addCamera();
+    if(video&&!noCam) addCamera();
     if(speaker) route(true);
   }
 
@@ -513,6 +523,7 @@ public class CallActivity extends BaseAct {
   }
   void cleanupScreen(){
     sharing=false;
+    try{ if(videoSender!=null&&vtrack==null) videoSender.setTrack(null,false); }catch(Exception e){}
     try{ if(screenCapturer!=null){ screenCapturer.stopCapture(); screenCapturer.dispose(); screenCapturer=null; } }catch(Exception e){}
     try{ if(screenTrack!=null){ if(localV!=null) screenTrack.removeSink(localV); screenTrack.dispose(); screenTrack=null; }
       if(screenSource!=null){ screenSource.dispose(); screenSource=null; }
@@ -528,8 +539,8 @@ public class CallActivity extends BaseAct {
           capturer.startCapture(1280,720,30); capW=1280; vMax=V_MAX_720; qHi=0; qLo=0;
           if(localV!=null){ localV.setMirror(frontCam); localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE); vtrack.addSink(localV); }
           tuneSenders();
-        }catch(Exception e){ addCamera(); }
-      } else addCamera();
+        }catch(Exception e){ if(camOn) addCamera(); }
+      } else if(camOn) addCamera();
     } else if(localV!=null) localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE);
     buildControls();
   }
@@ -562,7 +573,7 @@ public class CallActivity extends BaseAct {
       if(videoSender==null||!videoSender.setTrack(screenTrack,false)){
         videoSender=pc.addTrack(screenTrack, java.util.Collections.singletonList("s0"));
         negotiated=true; }
-      if(!wasVideo){ video=true; speaker=true; buildCallUi(); }
+      if(!wasVideo){ video=true; speaker=true; camOn=false; buildCallUi(); }
       if(localV!=null){ localV.setMirror(false); localV.setVisibility(View.VISIBLE); screenTrack.addSink(localV); }
       sharing=true;
       tuneSenders();
@@ -570,7 +581,7 @@ public class CallActivity extends BaseAct {
         MediaConstraints mc=new MediaConstraints();
         pc.createOffer(new SdpA(){ @Override public void onCreateSuccess(SessionDescription d){
           d=tuned(d); localSdp=d.description; refreshEncCode(); pc.setLocalDescription(new SdpA(),d);
-          Net.post(peer,J("t",remoteSet?"c_re":"c_offer","sdp",d.description,"vid",1)); } },mc);
+          Net.post(peer,J("t",remoteSet?"c_re":"c_offer","sdp",d.description,"vid",1,"scr",1)); } },mc);
       }
       buildControls();
     }catch(Exception e){ stopScreen(); }
@@ -682,6 +693,7 @@ public class CallActivity extends BaseAct {
     if(t.equals("c_offer")&&incoming&&!accepted){
       if(!secureSdp(j.optString("sdp"))) return;
       offer=j.optString("sdp");
+      if(j.optInt("scr")==1){ noCam=true; camOn=false; }
       if(j.optInt("vid")==1&&!video){ video=true; speaker=true; buildCallUi(); buildControls(); st.setText(R.string.incoming_video); }
       return; }
     if(t.equals("c_answer")&&!remoteSet&&pc!=null){
@@ -693,7 +705,10 @@ public class CallActivity extends BaseAct {
       if(!lanIce(j)) return; IceCandidate c=ice(j); if(remoteSet&&pc!=null) pc.addIceCandidate(c); else buf.add(c);
     } else if(t.equals("c_re")&&pc!=null){                              // ICE restart (network changed) OR the other side switched on his camera: answer it
       final String sdp=j.optString("sdp");
-      if(j.optInt("vid")==1&&!video){                                  // voice call -> video call started by the other side (like Viber)
+      if(j.optInt("scr")==1&&!video){                                  // he only shares his screen: show it, but keep MY camera off
+        video=true; speaker=true; noCam=true; camOn=false;
+        buildCallUi(); buildControls(); reAnswer(sdp,false);
+      } else if(j.optInt("vid")==1&&!video){                           // voice call -> video call started by the other side (like Viber)
         video=true; speaker=true;
         needMedia(() -> { buildCallUi(); buildControls(); reAnswer(sdp,true); });
       } else reAnswer(sdp,false);

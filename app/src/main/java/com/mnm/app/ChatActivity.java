@@ -947,6 +947,7 @@ public class ChatActivity extends BaseAct {
   /** Recording time without the paused parts. */
   long recElapsed(){ long now=SystemClock.elapsedRealtime(); return now-recStart-recPausedSum-(recPaused?now-recPauseAt:0); }
   void recordDialog(){
+    if(rec!=null) return;
     if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){ requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},3); return; }
     try{
       recFile=new File(getCacheDir(),"rec.m4a"); rec=new MediaRecorder();
@@ -974,11 +975,11 @@ public class ChatActivity extends BaseAct {
     int d=(int)(recElapsed()/1000);                         // paused parts are not counted
     try{ rec.stop(); }catch(Exception e){ send=false; }
     rec.release(); rec=null; recPaused=false;
-    if(!send) return;
+    if(!send){ try{ recFile.delete(); }catch(Exception e){} return; }
     try{
       FileInputStream in=new FileInputStream(recFile); ByteArrayOutputStream o=new ByteArrayOutputStream(); byte[] b=new byte[8192]; int n; while((n=in.read(b))>0) o.write(b,0,n); in.close();
       Net.sendMedia(chat,"aud",o.toByteArray(),"voice.m4a",d,"",-1,false,replyTo,replyId); clearReply();
-    }catch(Exception e){} }
+    }catch(Exception e){} finally{ try{ recFile.delete(); }catch(Exception e){} } }      // the plain recording must not stay in the cache
   @Override public void onRequestPermissionsResult(int rc,String[] p,int[] r){
     super.onRequestPermissionsResult(rc,p,r); if(rc==3&&r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED) recordDialog();
     if(rc==7&&r.length>0&&r[0]==PackageManager.PERMISSION_GRANTED) openCamera(); }
@@ -1059,6 +1060,9 @@ public class ChatActivity extends BaseAct {
        et.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
        et.setBackground(UI.rr(this,UI.mix(Look.bar()|0xFF000000,Look.light(Look.bar())?0xFF000000:0xFFFFFFFF,0.08f),18)); et.setPadding(UI.dp(this,12),UI.dp(this,7),UI.dp(this,12),UI.dp(this,7));
        LinearLayout.LayoutParams el=new LinearLayout.LayoutParams(0,-2,1); el.leftMargin=UI.dp(this,8); el.rightMargin=UI.dp(this,4); in.addView(et,el);
+       View mic=Icons.button(this,Icons.MIC,36,false,0,UI.ACC); mic.setContentDescription(getString(R.string.recording));      // voice message, left of "+"
+       LinearLayout.LayoutParams mcp=new LinearLayout.LayoutParams(UI.dp(this,36),UI.dp(this,36)); mcp.leftMargin=UI.dp(this,2); in.addView(mic,mcp);
+       mic.setOnClickListener(v->recordDialog());
        View plus=Icons.button(this,Icons.PLUS,36,false,0,UI.ACC); plus.setContentDescription(getString(R.string.attach_files));
        LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(UI.dp(this,36),UI.dp(this,36)); plp.leftMargin=UI.dp(this,4); in.addView(plus,plp);
        View sd=Icons.button(this,Icons.SEND,38,true,UI.ACC,UI.DARKTXT);
