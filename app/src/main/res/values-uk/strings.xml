@@ -60,6 +60,9 @@
   <string name="mesh_off">Вимкнути Mesh</string>
   <string name="mesh_partners">Вибрати Mesh-партнерів</string>
   <string name="pair_bt">Спарити телефони в налаштуваннях Bluetooth</string>
+  <string name="mesh_mailbox">Зробити цей пристрій меш-хабом</string>
+  <string name="mesh_mailbox_desc">Інші телефони сканують QR-код цього пристрою і підключаються через нього одне до одного без інтернету.</string>
+  <string name="mesh_mailbox_qr">Показати QR-код хаба</string>
   <string name="mesh_desc">Телефони передають повідомлення один одному через Bluetooth і Wi-Fi Direct, стрибок за стрибком. Спершу спаруйте телефони, виберіть їх як Mesh-партнерів, потім увімкніть Mesh. Зробіть це на кожному телефоні.</string>
   <string name="no_route">Зараз немає маршруту. Повідомлення чекатимуть, поки з\'явиться сусід.</string>
   <string name="server">Сервер</string>
@@ -570,4 +573,14 @@
   <string name="theme_classic_light">Класична світла</string>
   <string name="theme_ocean_dark">Океанічна темна</string>
   <string name="theme_ocean_light">Океанічна світла</string>
+  <string name="p2p_title">Вимкнути «Лише через ретранслятор»?</string>
+  <string name="p2p_warning">Без режиму «Лише через ретранслятор» прямі P2P-дзвінки можуть розкрити співрозмовнику вашу IP-адресу.</string>
+  <string name="p2p_enable">Дозволити P2P</string>
+  <string name="turn_missing">Увімкнено «Лише через ретранслятор», але TURN-сервер не налаштовано. Дзвінки йтимуть напряму (P2P/STUN), тож співрозмовник може бачити вашу IP-адресу. Додайте TURN у «Сервери дзвінків», щоб приховати IP.</string>
+  <string name="mesh_warn_title">Увімкнути Mesh?</string>
+  <string name="mesh_warn_msg">Mesh сканує локальну мережу й Bluetooth і може розкрити ваш пристрій сусіднім вузлам. Увімкніть, лише якщо потрібні офлайн-повідомлення через Mesh.</string>
+  <string name="mesh_warn_enable">Увімкнути Mesh</string>
+  <string name="vault_title">Зашифроване сховище недоступне</string>
+  <string name="vault_message">Nortix не зміг розблокувати зашифровані дані, бо системне сховище ключів недоступне. Дані залишено без змін. Розблокуйте пристрій і спробуйте ще раз; якщо проблема не зникає, відновіть сховище ключів або перевстановіть застосунок.</string>
+  <string name="close_app">Закрити</string>
 </resources>

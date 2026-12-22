@@ -54,12 +54,22 @@ public class Net {
     String[] p=h.split("\\."); if(p.length!=4) return false;
     try{ int a=Integer.parseInt(p[0]), b=Integer.parseInt(p[1]);
       return a==10||(a==172&&b>=16&&b<=31)||(a==192&&b==168)||(a==169&&b==254); }catch(Exception e){ return false; } }
-  /** A WebRTC candidate line is acceptable for a call only if it is a plain host candidate on a local-network address. */
+  /** A WebRTC candidate line is acceptable for an incoming call signal. Without worldwide calls only a plain host candidate on a local-network address is allowed. */
+  static boolean candidateLine(String sdp){ return sdp!=null&&(sdp.startsWith("candidate:")||sdp.startsWith("a=candidate:")); }
   static boolean lanCandidate(String sdp){
-    if(sdp==null) return false; if(worldCalls()) return sdp.startsWith("candidate:")||sdp.startsWith("a=candidate:");
+    if(!candidateLine(sdp)) return false;
+    if(worldCalls()&&online()) return true;
     String[] p=sdp.trim().split("\\s+");
     if(p.length<8||!"typ".equals(p[6])||!"host".equals(p[7])) return false;
     return lanHost(p[4]); }
+  /** Candidate we are allowed to send to the peer: relay-only hides host/srflx; P2P opt-in allows all; offline LAN only local host candidates. */
+  static boolean outgoingCandidate(String sdp,boolean world,boolean relayOnly){
+    if(!candidateLine(sdp)) return false;
+    String[] p=sdp.trim().split("\\s+");
+    if(p.length<8||!"typ".equals(p[6])) return false;
+    if(world&&!relayOnly) return true;
+    if(world) return "relay".equals(p[7]);
+    return "host".equals(p[7])&&lanHost(p[4]); }
   /** True while this phone is on a local network (Wi-Fi, Ethernet, or sharing its own hotspot). Mobile data alone is not a local network. */
   static boolean onLan(){
     try{
@@ -79,25 +89,38 @@ public class Net {
   /** Worldwide calls switch. Off = calls stay inside one local network, no public IP is ever looked up or shared. */
   /** Built-in relay shipped with the app (like Session does): one server per line, same format as in settings. Put YOUR coturn here before building, e.g. "turn:turn.example.org:3478 user pass". */
   static String defaultIce(){
-    String h=BuildConfig.NORTIX_TURN_HOST, u=BuildConfig.NORTIX_TURN_USER, p=BuildConfig.NORTIX_TURN_PASS;   // set at build time (gradle property / env), not kept in the source
-    if(h==null||h.isEmpty()) return "";
-    String cred=(u==null||u.isEmpty())?"":" "+u+" "+p;
+    String h=BuildConfig.NORTIX_TURN_HOST, u=BuildConfig.NORTIX_TURN_USER, p=BuildConfig.NORTIX_TURN_PASS;   // set at build time (gradle property / env), never in source
+    h=h==null?"":h.trim(); u=u==null?"":u.trim(); p=p==null?"":p.trim();
+    if(h.isEmpty()||u.isEmpty()||p.isEmpty()) return "";   // fail closed: no built-in relay credentials
+    String cred=" "+u+" "+p;
     return "turn:"+h+":3478?transport=udp"+cred+"\nturn:"+h+":3478?transport=tcp"+cred; }
   static boolean worldCalls(){ return Store.b("wcalls",true); }
-  /** "Relay only": all media goes through my TURN server, the other side never sees my IP (needs a TURN server in the list). */
-  static boolean relayOnly(){ return Store.b("wrelay",false); }
-  /** A call may start/ring if I am in a local network, or worldwide calls are on and I have internet. */
-  static boolean callsOk(){ return onLan()||(worldCalls()&&online()); }
-  /** One server per line: stun:host:port | turn:host:port?transport=udp user pass  (user/pass optional, separated by spaces). Empty list = public STUN default. */
+  /** "Relay only" is on by default: all media goes through my configured TURN server, the other side never sees my IP. */
+  static boolean relayOnly(){ return Store.b("wrelay",true); }
+  static boolean hasTurn(){
+    for(String line:(defaultIce()+"\n"+Store.s("wice","")).split("\\n")){
+      String x=line.trim(); if(x.startsWith("turn:")||x.startsWith("turns:")) return true; }
+    return false; }
+  /** Relay-only is effective only when TURN actually exists; without it, fall back to P2P/STUN instead of producing no ICE candidates. */
+  static boolean relayActive(boolean relayPref,boolean turn){ return relayPref&&turn; }
+  static boolean relayActive(){ return relayActive(relayOnly(),hasTurn()); }
+  /** A call may start/ring if I am in a local network, or worldwide calls are on with internet and a usable relay/P2P route. */
+  static boolean callsOk(){
+    if(onLan()) return true;
+    if(!(worldCalls()&&online())) return false;
+    return !relayActive(); }
+  /** One server per line: stun:host:port | turn:host:port?transport=udp user pass  (user/pass optional, separated by spaces). */
   static java.util.List<org.webrtc.PeerConnection.IceServer> iceServers(){
     java.util.List<org.webrtc.PeerConnection.IceServer> out=new java.util.ArrayList<>();
+    boolean relay=relayActive();
     for(String line:(defaultIce()+"\n"+Store.s("wice","")).split("\\n")){
       String[] p=line.trim().split("\\s+"); if(p.length==0||p[0].isEmpty()) continue;
       if(!(p[0].startsWith("stun:")||p[0].startsWith("stuns:")||p[0].startsWith("turn:")||p[0].startsWith("turns:"))) continue;
+      if(relay&&!(p[0].startsWith("turn:")||p[0].startsWith("turns:"))) continue;
       org.webrtc.PeerConnection.IceServer.Builder b=org.webrtc.PeerConnection.IceServer.builder(p[0]);
       if(p.length>=3) b.setUsername(p[1]).setPassword(p[2]);
       out.add(b.createIceServer()); }
-    if(!relayOnly()){   // fast reliable public STUN servers only (avoids slow multi-second ICE probing stalls)
+    if(!relay){   // no TURN: P2P/STUN fallback so calls connect (peer may see your IP; add TURN for privacy)
       out.add(org.webrtc.PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer());
       out.add(org.webrtc.PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer()); }
     return out; }
@@ -174,7 +197,7 @@ public class Net {
 
   static JSONObject buildLanHello(){
     try{
-      JSONObject h=new JSONObject();
+      JSONObject h=new JSONObject().put("relay",Store.b("mesh_mailbox",false));
       if(!Store.isLinked()){
         h.put("card",peopleWire(false));
         h.put("pub",!Store.findMode().equals("nobody"));

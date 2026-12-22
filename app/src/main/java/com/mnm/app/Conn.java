@@ -160,6 +160,7 @@ final class Conn {
           if("session".equals(r.optString("err"))){ mySessId=""; setAlerts(null); Auth.sessionLost(); return; }
           throw new IOException("auth"); }
         mySessId=r.optString("sess_id","");
+        try{ Store.p.edit().putBoolean("twofa",r.optBoolean("twofa",true)).putLong("tfa_off",r.optLong("twofa_off",0)).apply(); }catch(Throwable t){}
         setAlerts(r.optJSONArray("alerts"));
         out=o; authed=true; connFails=0; Net.connected=true; fails=0; LanMesh.updateBinding(); Net.ping(Net.openChat==null?"":Net.openChat);
         startPinger(s);
@@ -224,6 +225,14 @@ final class Conn {
         }
         Net.ping(Net.openChat==null?"":Net.openChat);
       }
+    } else if(op.equals("twofa_off")){
+      final long dl=m.optLong("deadline",0); final String st=m.optString("status","");
+      try{ if(Store.p!=null) Store.p.edit().putLong("tfa_off",dl).apply(); }catch(Throwable t){}
+      if(Store.ctx!=null) new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+        String msg="scheduled".equals(st)?Tx.s(Store.ctx,"2FA вимкнеться через 7 днів (можна скасувати в налаштуваннях).","2FA will turn off in 7 days (cancel in Settings).")
+          :"cancelled".equals(st)?Tx.s(Store.ctx,"Вимкнення 2FA скасовано.","2FA disable cancelled.")
+          :"off".equals(st)?Tx.s(Store.ctx,"2FA вимкнено.","2FA is now off."):"";
+        if(!msg.isEmpty()) android.widget.Toast.makeText(Store.ctx,msg,android.widget.Toast.LENGTH_LONG).show(); });
     } else {
       long rid=m.optLong("rid",-1); BlockingQueue<JSONObject> q=waits.get(rid); if(q!=null) q.offer(m); } }
 

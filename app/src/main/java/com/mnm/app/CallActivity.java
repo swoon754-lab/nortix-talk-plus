@@ -44,7 +44,10 @@ public class CallActivity extends BaseAct {
   static volatile boolean PREF_H264=false;                                // phone has a hardware H.264 encoder -> prefer it (cool, fast, sharp)
   int capW=1280, vMax=V_MAX_720, qHi, qLo;
   PeerConnectionFactory f; PeerConnection pc; org.webrtc.AudioTrack track;
-  VideoTrack rvt; EglBase egl; SurfaceViewRenderer remoteV, localV; VideoTrack vtrack; VideoCapturer capturer; SurfaceTextureHelper sth; VideoSource vsrc;
+  VideoTrack rvt; EglBase egl; SurfaceViewRenderer remoteV, localV; VideoTrack vtrack; VideoCapturer capturer; SurfaceTextureHelper sth; VideoSource vsrc; RtpSender videoSender;
+  boolean sharing; VideoCapturer screenCapturer; VideoSource screenSource; VideoTrack screenTrack; SurfaceTextureHelper screenSth; android.media.projection.MediaProjectionManager mpm;
+  androidx.activity.result.ActivityResultLauncher<Intent> screenLauncher=registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), r->{
+    if(r.getResultCode()==RESULT_OK&&r.getData()!=null) startScreenShare(r.getData()); });
   TextView st, dbg; LinearLayout ctl; Runnable after; String connState="", iceState="";
   static long num(Object o){ return o instanceof Number?((Number)o).longValue():-1; }
   /** Diagnostics line under the timer: is sound arriving from the other side (bytes in) and is it audible (level)? */
@@ -92,12 +95,17 @@ public class CallActivity extends BaseAct {
       if(t.toLowerCase(Locale.US).startsWith("a=fingerprint:sha-256 ")) return t.substring(22).trim().toUpperCase(Locale.US);
     }
     return ""; }
-  /** Deterministic 75-character DTLS-SRTP verification code (digits, letters, symbols) identical on Android and Desktop. */
-  static String deriveCallCode(String sdpA,String sdpB){
+  /** Deterministic 75-character verification code (digits, letters, symbols) identical on Android and Desktop.
+   *  Signal-style SAS: bound to the long-term identity keys AND the DTLS-SRTP media fingerprints. */
+  static String deriveCallCode(String sdpA,String sdpB,String spA,String spB){
     String fpA=extractFp(sdpA), fpB=extractFp(sdpB);
     if(fpA.isEmpty()||fpB.isEmpty()) return null;
-    String lo=fpA.compareTo(fpB)<=0?fpA:fpB, hi=fpA.compareTo(fpB)<=0?fpB:fpA;
-    String seed="nortix-call-sas-v1|"+lo+"|"+hi;
+    String loFp=fpA.compareTo(fpB)<=0?fpA:fpB, hiFp=fpA.compareTo(fpB)<=0?fpB:fpA;
+    String seed;
+    if(spA!=null&&!spA.isEmpty()&&spB!=null&&!spB.isEmpty()){
+      String loSp=spA.compareTo(spB)<=0?spA:spB, hiSp=spA.compareTo(spB)<=0?spB:spA;
+      seed="nortix-call-sas-v2|"+loSp+"|"+hiSp+"|"+loFp+"|"+hiFp;
+    } else seed="nortix-call-sas-v1|"+loFp+"|"+hiFp;
     try{
       java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
       byte[] pool=new byte[96];
@@ -119,8 +127,9 @@ public class CallActivity extends BaseAct {
       sb.append(code.charAt(i));
     }
     return sb.toString(); }
+  String peerSp(){ try{ org.json.JSONObject o=Store.contacts().optJSONObject(peer); return o==null?"":o.optString("sp",""); }catch(Exception e){ return ""; } }
   void refreshEncCode(){
-    final String c=deriveCallCode(localSdp,remoteSdp);
+    final String c=deriveCallCode(localSdp,remoteSdp,Store.sp(),peerSp());
     callCode=c;
     runOnUiThread(() -> {
       if(ended) return;
@@ -185,6 +194,7 @@ public class CallActivity extends BaseAct {
     if(peer==null||(other!=null&&other!=this&&!other.ended)){ ended=true; finish(); return; }
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
     am=(AudioManager)getSystemService(AUDIO_SERVICE); setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+    mpm=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
     if(incoming){
       long ts=0;
       synchronized(CallManager.class){
@@ -299,6 +309,9 @@ public class CallActivity extends BaseAct {
       cam.setOnClickListener(v->{ camOn=!camOn; if(vtrack!=null) vtrack.setEnabled(camOn); if(localV!=null) localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE); buildControls(); });
       flip.setOnClickListener(v->{ if(capturer instanceof CameraVideoCapturer) ((CameraVideoCapturer)capturer).switchCamera(null); frontCam=!frontCam; if(localV!=null) localV.setMirror(frontCam); });
       ctl.addView(cam); ctl.addView(flip); }
+    View scr=cbtn("🖥", sharing?btnFill():UI.WHITE, sharing?UI.WHITE:0xFF111111);
+    scr.setOnClickListener(v->toggleScreen());
+    ctl.addView(scr);
     ctl.addView(sp); ctl.addView(hg); }
 
   /** Voice call screen: switch this dial into a video call without hanging up. */
@@ -410,10 +423,11 @@ public class CallActivity extends BaseAct {
     f=bld.createPeerConnectionFactory();
     try{ for(VideoCodecInfo ci:new HardwareVideoEncoderFactory(egl.getEglBaseContext(),true,true).getSupportedCodecs()) if("H264".equalsIgnoreCase(ci.name)) PREF_H264=true; }catch(Throwable t){}
     boolean useWorld=Net.worldCalls()&&Conn.authed&&Net.online();
+    final boolean relay=useWorld&&Net.relayActive();   // relay only when TURN is actually configured
     List<PeerConnection.IceServer> ice=useWorld?Net.iceServers():new ArrayList<PeerConnection.IceServer>();   // EMPTY when offline on LAN or worldwide calls are off
     PeerConnection.RTCConfiguration cfg=new PeerConnection.RTCConfiguration(ice);
     cfg.sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN;
-    if(useWorld&&Net.relayOnly()) cfg.iceTransportsType=PeerConnection.IceTransportsType.RELAY;   // hide my IP from the other side
+    if(relay) cfg.iceTransportsType=PeerConnection.IceTransportsType.RELAY;   // hide my IP from the other side
     cfg.continualGatheringPolicy=PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;   // survives Wi-Fi <-> Wi-Fi switches inside the network
     cfg.tcpCandidatePolicy=PeerConnection.TcpCandidatePolicy.ENABLED;
     cfg.bundlePolicy=PeerConnection.BundlePolicy.MAXBUNDLE; cfg.rtcpMuxPolicy=PeerConnection.RtcpMuxPolicy.REQUIRE;
@@ -434,7 +448,7 @@ public class CallActivity extends BaseAct {
       public void onIceConnectionReceivingChange(boolean b){}
       public void onConnectionChange(PeerConnection.PeerConnectionState s){ connState=s.name(); }
       public void onIceGatheringChange(PeerConnection.IceGatheringState s){}
-      public void onIceCandidate(IceCandidate c){ if(!Net.lanCandidate(c.sdp)) return; Net.post(peer,J("t","c_ice","mid",c.sdpMid,"idx",c.sdpMLineIndex,"sdp",c.sdp)); }
+      public void onIceCandidate(IceCandidate c){ if(!Net.outgoingCandidate(c.sdp,useWorld,relay)) return; Net.post(peer,J("t","c_ice","mid",c.sdpMid,"idx",c.sdpMLineIndex,"sdp",c.sdp)); }
       public void onIceCandidatesRemoved(IceCandidate[] c){}
       public void onAddStream(MediaStream m){
         try{
@@ -473,18 +487,94 @@ public class CallActivity extends BaseAct {
   void addCamera(){
     try{ ContextCompat.startForegroundService(this,new Intent(this,CallService.class).putExtra("peer",peer).putExtra("video",true)); }catch(Exception e){}   // camera type for the foreground service (voice -> video upgrade)
     try{
+      if(pc==null||f==null||egl==null) return;
+      if(capturer!=null){ try{ capturer.stopCapture(); capturer.dispose(); }catch(Exception e){} capturer=null; }
+      if(vtrack!=null){ try{ if(localV!=null) vtrack.removeSink(localV); vtrack.dispose(); }catch(Exception e){} vtrack=null; }
       Camera2Enumerator en=new Camera2Enumerator(this); String front=null, back=null;
       for(String n:en.getDeviceNames()){ if(en.isFrontFacing(n)) front=n; else back=n; }
       String use=front!=null?front:back; if(use==null) return;
-      capturer=en.createCapturer(use,null); if(capturer==null||egl==null) return;
-      sth=SurfaceTextureHelper.create("cap",egl.getEglBaseContext());
-      vsrc=f.createVideoSource(capturer.isScreencast());
+      capturer=en.createCapturer(use,null); if(capturer==null) return;
+      if(sth==null) sth=SurfaceTextureHelper.create("cap",egl.getEglBaseContext());
+      if(vsrc==null) vsrc=f.createVideoSource(capturer.isScreencast());
       capturer.initialize(sth,this,vsrc.getCapturerObserver());
-      capturer.startCapture(1280,720,30); capW=1280; vMax=V_MAX_720;
+      capturer.startCapture(1280,720,30); capW=1280; vMax=V_MAX_720; qHi=0; qLo=0;
       vtrack=f.createVideoTrack("v0",vsrc); vtrack.setEnabled(camOn);
-      pc.addTrack(vtrack,java.util.Collections.singletonList("s0"));
-      if(localV!=null) vtrack.addSink(localV);
+      if(videoSender==null) videoSender=pc.addTrack(vtrack,java.util.Collections.singletonList("s0"));
+      else if(!videoSender.setTrack(vtrack,false)) videoSender=pc.addTrack(vtrack,java.util.Collections.singletonList("s0"));
+      tuneSenders();
+      if(localV!=null){ localV.setMirror(frontCam); localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE); vtrack.addSink(localV); }
     }catch(Exception e){} }
+
+  void toggleScreen(){
+    if(ended) return;
+    if(sharing){ stopScreen(); return; }
+    if(mpm==null) mpm=(android.media.projection.MediaProjectionManager)getSystemService(MEDIA_PROJECTION_SERVICE);
+    try{ screenLauncher.launch(mpm.createScreenCaptureIntent()); }catch(Exception e){}
+  }
+  void cleanupScreen(){
+    sharing=false;
+    try{ if(screenCapturer!=null){ screenCapturer.stopCapture(); screenCapturer.dispose(); screenCapturer=null; } }catch(Exception e){}
+    try{ if(screenTrack!=null){ if(localV!=null) screenTrack.removeSink(localV); screenTrack.dispose(); screenTrack=null; }
+      if(screenSource!=null){ screenSource.dispose(); screenSource=null; }
+      if(screenSth!=null){ screenSth.dispose(); screenSth=null; } }catch(Exception e){}
+  }
+  void stopScreen(){
+    cleanupScreen();
+    if(video&&!ended){
+      if(videoSender!=null&&vtrack!=null&&capturer!=null){
+        try{
+          videoSender.setTrack(vtrack,false);
+          vtrack.setEnabled(camOn);
+          capturer.startCapture(1280,720,30); capW=1280; vMax=V_MAX_720; qHi=0; qLo=0;
+          if(localV!=null){ localV.setMirror(frontCam); localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE); vtrack.addSink(localV); }
+          tuneSenders();
+        }catch(Exception e){ addCamera(); }
+      } else addCamera();
+    } else if(localV!=null) localV.setVisibility(camOn?View.VISIBLE:View.INVISIBLE);
+    buildControls();
+  }
+  void startScreenShare(Intent data){
+    if(ended) return;
+    CallService.screenCb=ok -> { if(ok) beginScreenShare(data); else stopScreen(); };
+    try{ ContextCompat.startForegroundService(this,new Intent(this,CallService.class).putExtra("peer",peer).putExtra("video",video).putExtra("screen",true)); }
+    catch(Exception e){ CallService.screenCb=null; stopScreen(); }
+  }
+  void beginScreenShare(Intent data){
+    if(ended||pc==null||f==null||egl==null){ stopScreen(); return; }
+    final boolean wasVideo=video;
+    try{
+      cleanupScreen();
+      if(capturer!=null){ try{ capturer.stopCapture(); }catch(Exception e){} }
+      if(vtrack!=null){ try{ vtrack.setEnabled(false); if(localV!=null) vtrack.removeSink(localV); }catch(Exception e){} }
+      screenCapturer=new ScreenCapturerAndroid(data, new android.media.projection.MediaProjection.Callback(){
+        @Override public void onStop(){ runOnUiThread(() -> { if(sharing) stopScreen(); }); } });
+      android.util.DisplayMetrics dm=new android.util.DisplayMetrics();
+      try{ getWindowManager().getDefaultDisplay().getRealMetrics(dm); }catch(Exception e){ dm=getResources().getDisplayMetrics(); }
+      int dw=Math.max(1,dm.widthPixels), dh=Math.max(1,dm.heightPixels);
+      float sc=1280f/Math.max(dw,dh); if(sc>1f) sc=1f;
+      int sw=Math.max(2,((int)(dw*sc))&~1), sh=Math.max(2,((int)(dh*sc))&~1);
+      screenSth=SurfaceTextureHelper.create("scr", egl.getEglBaseContext());
+      screenSource=f.createVideoSource(true);
+      screenCapturer.initialize(screenSth, this, screenSource.getCapturerObserver());
+      screenCapturer.startCapture(sw,sh,30);
+      screenTrack=f.createVideoTrack("scr0", screenSource);
+      boolean negotiated=false;
+      if(videoSender==null||!videoSender.setTrack(screenTrack,false)){
+        videoSender=pc.addTrack(screenTrack, java.util.Collections.singletonList("s0"));
+        negotiated=true; }
+      if(!wasVideo){ video=true; speaker=true; buildCallUi(); }
+      if(localV!=null){ localV.setMirror(false); localV.setVisibility(View.VISIBLE); screenTrack.addSink(localV); }
+      sharing=true;
+      tuneSenders();
+      if(negotiated){
+        MediaConstraints mc=new MediaConstraints();
+        pc.createOffer(new SdpA(){ @Override public void onCreateSuccess(SessionDescription d){
+          d=tuned(d); localSdp=d.description; refreshEncCode(); pc.setLocalDescription(new SdpA(),d);
+          Net.post(peer,J("t",remoteSet?"c_re":"c_offer","sdp",d.description,"vid",1)); } },mc);
+      }
+      buildControls();
+    }catch(Exception e){ stopScreen(); }
+  }
 
   void startCall(){
     init(); startTone();
@@ -640,11 +730,12 @@ public class CallActivity extends BaseAct {
   /** Closes the current PeerConnection + camera but keeps the screen (used when a glare is resolved). */
   void teardownPc(){
     h.removeCallbacks(statsTick); h.removeCallbacks(qosTick);
+    cleanupScreen();
     try{ if(pc!=null){ pc.close(); pc.dispose(); pc=null; } }catch(Exception e){}
     try{ if(capturer!=null){ capturer.stopCapture(); capturer.dispose(); capturer=null; } }catch(Exception e){}
     try{ if(vtrack!=null){ if(localV!=null) vtrack.removeSink(localV); vtrack.dispose(); vtrack=null; } if(vsrc!=null){ vsrc.dispose(); vsrc=null; } if(sth!=null){ sth.dispose(); sth=null; } }catch(Exception e){}
     try{ if(f!=null){ f.dispose(); f=null; } if(adm!=null){ adm.release(); adm=null; } }catch(Exception e){}
-    rvt=null; track=null; remoteSet=false; iceState=""; connState=""; }
+    videoSender=null; rvt=null; track=null; remoteSet=false; iceState=""; connState=""; }
 
   // ---- network changes (Wi-Fi <-> mobile data, mobile <-> mobile, Wi-Fi <-> Wi-Fi) ----
   /** Called by NetService when the default network changes. */
@@ -687,6 +778,7 @@ public class CallActivity extends BaseAct {
     CallManager.cur=null; CallBubble.hide();
     try{ if(prox!=null&&prox.isHeld()) prox.release(); }catch(Exception e){}
     try{ if(capturer!=null){ capturer.stopCapture(); capturer.dispose(); } }catch(Exception e){}
+    cleanupScreen();
     try{ if(vtrack!=null) vtrack.dispose(); if(vsrc!=null) vsrc.dispose(); if(sth!=null) sth.dispose(); }catch(Exception e){}
     try{ if(remoteV!=null) remoteV.release(); if(localV!=null) localV.release(); }catch(Exception e){}
     try{ if(egl!=null) egl.release(); }catch(Exception e){}

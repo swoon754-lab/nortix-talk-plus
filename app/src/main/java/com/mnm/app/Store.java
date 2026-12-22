@@ -10,10 +10,22 @@ import java.security.PrivateKey;
 import java.util.*;
 public class Store {
   static SharedPreferences p; static Context ctx;
+  static volatile boolean vaultBlocked; static volatile String vaultError;
   static final String SAVED="saved";
   static final long ROT=3L*86400000L, RETAIN=14L*86400000L;
 
-  static void init(Context c){ ctx=c.getApplicationContext(); if(p!=null) return; p=new SecurePrefs(ctx,ctx.getSharedPreferences("mnm",0)); ensure(); migratePairs(); UI.applyTheme(); }
+  static synchronized void init(Context c){
+    ctx=c.getApplicationContext(); if(p!=null) return;
+    try{
+      p=new SecurePrefs(ctx,ctx.getSharedPreferences("mnm",0));
+      ensure(); migratePairs(); migrateSecurity(); UI.applyTheme();
+    }catch(RuntimeException e){
+      p=new BlockedPrefs(); vaultBlocked=true; vaultError=e.getMessage(); } }
+  static boolean blocked(){ return vaultBlocked; }
+  /** One-time privacy upgrade: Mesh off for every existing user, relay-only calls on for everyone until explicitly opted out with a warning. */
+  static synchronized void migrateSecurity(){
+    if(p.getBoolean("sec_mig_v1",false)) return;
+    p.edit().putBoolean("mesh",false).putBoolean("wrelay",true).putBoolean("sec_mig_v1",true).commit(); }
   static void ensure(){
     if(p.getBoolean("v2",false)) return;
     try{
@@ -115,6 +127,9 @@ public class Store {
   static String myLink(String prefix){
     if(isLinked()){ String asp=s("acc_sp",""), adh=s("acc_dh",""); if(!asp.isEmpty()&&!adh.isEmpty()) return prefix+":"+asp+":"+adh+":"+p.getLong("acc_dt",0); }
     return prefix+":"+sp()+":"+Crypto.b64(dhPub())+":"+dhTs(); }
+  /** Bluetooth MACs of the mesh mailbox / hub devices this phone dials directly (scanned from their QR). */
+  static synchronized java.util.Set<String> meshPeers(){ java.util.Set<String> d=new java.util.HashSet<>(); try{ java.util.Set<String> x=p.getStringSet("partners",null); if(x!=null) d.addAll(x); }catch(Exception e){} return d; }
+  static synchronized void addMeshPeer(String mac){ try{ java.util.Set<String> d=meshPeers(); d.add(mac); p.edit().putStringSet("partners",d).apply(); }catch(Exception e){} }
 
   static String s(String k,String d){ return p.getString(k,d); }
   static int i(String k,int d){ return p.getInt(k,d); }
@@ -230,7 +245,7 @@ public class Store {
     List<String> l=new ArrayList<>(); l.add(SAVED); if(Official.enabled()) l.add(Official.ID);
     Iterator<String> it=secretChats().keys(); while(it.hasNext()) l.add(it.next());
     it=groups().keys(); while(it.hasNext()) l.add(it.next());
-    it=contacts().keys(); while(it.hasNext()) l.add(it.next());
+    it=contacts().keys(); while(it.hasNext()){ String cid=it.next(); if(msgs(cid).length()>0) l.add(cid); }   // people with no conversation stay in Contacts / global search, not on the home screen
     return l; }
 
   // ---- public directory cache (entries found in the public search) ----
@@ -632,4 +647,29 @@ public class Store {
   static synchronized JSONArray outbox(){ try{ return new JSONArray(p.getString("out","[]")); }catch(Exception e){ return new JSONArray(); } }
   static synchronized void removeOut(String cipher){
     try{ JSONArray a=outbox(), n=new JSONArray(); for(int i=0;i<a.length();i++) if(!a.getJSONObject(i).getString("c").equals(cipher)) n.put(a.get(i)); p.edit().putString("out",n.toString()).apply(); }catch(Exception e){} }
+
+  /** In-memory read-only placeholder used only when the vault cannot be opened: no data is read or written, so existing ciphertext stays untouched. */
+  static class BlockedPrefs implements SharedPreferences {
+    @Override public Map<String,?> getAll(){ return new HashMap<>(); }
+    @Override public String getString(String k,String d){ return d; }
+    @Override public Set<String> getStringSet(String k,Set<String> d){ return d; }
+    @Override public int getInt(String k,int d){ return d; }
+    @Override public long getLong(String k,long d){ return d; }
+    @Override public float getFloat(String k,float d){ return d; }
+    @Override public boolean getBoolean(String k,boolean d){ return d; }
+    @Override public boolean contains(String k){ return false; }
+    @Override public Editor edit(){ return new Editor(){
+      public Editor putString(String k,String v){ return this; }
+      public Editor putStringSet(String k,Set<String> v){ return this; }
+      public Editor putInt(String k,int v){ return this; }
+      public Editor putLong(String k,long v){ return this; }
+      public Editor putFloat(String k,float v){ return this; }
+      public Editor putBoolean(String k,boolean v){ return this; }
+      public Editor remove(String k){ return this; }
+      public Editor clear(){ return this; }
+      public boolean commit(){ return false; }
+      public void apply(){} }; }
+    @Override public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l){}
+    @Override public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l){}
+  }
 }

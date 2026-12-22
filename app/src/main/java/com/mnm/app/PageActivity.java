@@ -21,6 +21,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import org.json.JSONObject;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
@@ -77,13 +78,25 @@ public class PageActivity extends BaseAct {
         c.addView(s); c.addView(bb); col.addView(c); break; }
       case "mesh": {
         col.addView(desc(getString(R.string.mesh_desc)));
-        final boolean on=Store.b("mesh",true);
+        final boolean on=Store.b("mesh",false);
         c.addView(UI.tv(this,getString(R.string.mesh)+": "+(on?"✓ ":"✗ ")+Mesh.conns.size(),22,UI.TXT(),true));
         Button t=UI.btn(this,getString(on?R.string.mesh_off:R.string.mesh_on),true);
-        t.setOnClickListener(v->{ Store.pb("mesh",!on); Mesh.enabled=!on; if(!on){ LanMesh.start(getApplicationContext()); Mesh.start(getApplicationContext()); } build(); });
+        t.setOnClickListener(v->{ if(on){ Store.pb("mesh",false); Mesh.enabled=false; Mesh.stop(); build(); } else {
+          new AlertDialog.Builder(this).setTitle(R.string.mesh_warn_title).setMessage(R.string.mesh_warn_msg)
+            .setPositiveButton(R.string.mesh_warn_enable,(d,i)->{ Store.pb("mesh",true); Mesh.enabled=true; LanMesh.start(getApplicationContext()); Mesh.start(getApplicationContext()); build(); })
+            .setNegativeButton(R.string.cancel,null).show(); } });
         Button pr=UI.btn(this,getString(R.string.mesh_partners),false); pr.setOnClickListener(v->partners());
         Button pa=UI.btn(this,getString(R.string.pair_bt),false); pa.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
-        c.addView(t); c.addView(pr); c.addView(pa); col.addView(c); break; }
+        final boolean mailbox=Store.b("mesh_mailbox",false);
+        SwitchCompat mb=sw(getString(R.string.mesh_mailbox),mailbox);
+        mb.setOnCheckedChangeListener((v,x)->{ Store.pb("mesh_mailbox",x); build(); });
+        c.addView(t); c.addView(pr); c.addView(pa); c.addView(mb); c.addView(desc(getString(R.string.mesh_mailbox_desc)));
+        if(mailbox){
+          Button qr=UI.btn(this,getString(R.string.mesh_mailbox_qr),false);
+          qr.setOnClickListener(v->{ Qr.show(this,getString(R.string.mesh_mailbox),Store.myLink("mnmm")); });
+          c.addView(qr);
+        }
+        col.addView(c); break; }
       case "route": {
         routeTv=UI.tv(this,"",20,UI.TXT(),false); routeTv.setLineSpacing(0,1.3f); c.addView(routeTv); col.addView(c); updRoute(); h.postDelayed(tick,2000); break; }
       case "privacy": {
@@ -95,7 +108,17 @@ public class PageActivity extends BaseAct {
         SwitchCompat wc=sw(getString(R.string.world_calls),Net.worldCalls()); wc.setOnCheckedChangeListener((v,x)->{ Store.pb("wcalls",x); build(); }); c.addView(wc);
         c.addView(desc(getString(R.string.world_calls_d)));
         if(Net.worldCalls()){
-          SwitchCompat wr=sw(getString(R.string.world_relay),Net.relayOnly()); wr.setOnCheckedChangeListener((v,x)->Store.pb("wrelay",x)); c.addView(wr);
+          SwitchCompat wr=sw(getString(R.string.world_relay),Net.relayOnly());
+          wr.setOnCheckedChangeListener((v,x)->{
+            if(x){ Store.pb("wrelay",true); build(); return; }
+            new AlertDialog.Builder(this).setTitle(R.string.p2p_title).setMessage(R.string.p2p_warning)
+              .setPositiveButton(R.string.p2p_enable,(d,i)->{ Store.pb("wrelay",false); build(); })
+              .setNegativeButton(R.string.cancel,(d,i)->{ v.setOnCheckedChangeListener(null); v.setChecked(true); })
+              .setOnCancelListener(d->{ v.setOnCheckedChangeListener(null); v.setChecked(true); }).show();
+          });
+          c.addView(wr);
+          if(!Net.relayOnly()) c.addView(UI.tv(this,getString(R.string.p2p_warning),14,0xFFFFB74D,false));
+          if(Net.relayOnly()&&!Net.hasTurn()) c.addView(UI.tv(this,getString(R.string.turn_missing),14,0xFFFFB74D,false));
           Button we=UI.btn(this,getString(R.string.world_servers),false);
           we.setOnClickListener(v->{ final android.widget.EditText et=new android.widget.EditText(this); et.setText(Store.s("wice","")); et.setHint("stun:host:3478\nturn:host:3478 user pass"); et.setMinLines(4); et.setGravity(Gravity.TOP);
             new AlertDialog.Builder(this).setTitle(R.string.world_servers).setView(et)
@@ -106,7 +129,15 @@ public class PageActivity extends BaseAct {
         er.addView(UI.tv(this,"✉️  "+getString(R.string.change_email),18,UI.TXT(),false));
         er.addView(UI.tv(this,getString(R.string.change_email_desc),14,UI.GRAY,false));
         er.setOnClickListener(v->changeEmailDialog()); c.addView(er);
-        View dv=new View(this); dv.setBackgroundColor(0xFF2C2C2C); c.addView(dv,new LinearLayout.LayoutParams(-1,UI.dp(this,1)));
+        View drec=new View(this); drec.setBackgroundColor(0xFF2C2C2C); c.addView(drec,new LinearLayout.LayoutParams(-1,UI.dp(this,1)));
+        if(!Store.isLinked()){
+        LinearLayout rr=new LinearLayout(this); rr.setOrientation(LinearLayout.VERTICAL); rr.setPadding(0,UI.dp(this,14),0,UI.dp(this,14));
+        rr.addView(UI.tv(this,"🔑  "+Tx.s(this,"Фраза відновлення","Recovery phrase"),18,UI.TXT(),false));
+        boolean hasRec=Store.b("rec_done",false)||Store.p.getBoolean("rv_on",false);
+        rr.addView(UI.tv(this,hasRec?Tx.s(this,"Фраза налаштована · вхід без пароля","Phrase is set · passwordless sign-in"):Tx.s(this,"Не налаштована","Not set up"),15,hasRec?UI.ACC:0xFFFFB74D,false));
+        rr.setOnClickListener(v->recoveryRow()); c.addView(rr);
+        if(hasRec) twofaRow(c);
+        View dv=new View(this); dv.setBackgroundColor(0xFF2C2C2C); c.addView(dv,new LinearLayout.LayoutParams(-1,UI.dp(this,1))); }
         LinearLayout lr=new LinearLayout(this); lr.setOrientation(LinearLayout.VERTICAL); lr.setPadding(0,UI.dp(this,14),0,UI.dp(this,14));
         lr.addView(UI.tv(this,"🔒  "+getString(R.string.lock_title),18,UI.TXT(),false));
         lr.addView(UI.tv(this,Lock.enabled()?getString(R.string.lock_on)+" · "+autoLabel():getString(R.string.lock_off_state),15,UI.ACC,false));
@@ -180,6 +211,155 @@ public class PageActivity extends BaseAct {
     EditText e=new IncogEdit(this); e.setHint(hint); e.setSingleLine(true);
     e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS); e.setTextColor(UI.TXT()); return e; }
   boolean emailOk(String s){ return s!=null&&s.matches("[^@\\s,;<>\"]+@[^@\\s,;<>\"]+\\.[^@\\s,;<>\"]{2,}"); }
+  // ---------- recovery phrase management (QR view / create / rec_del) ----------
+  void recoveryRow(){
+    if(!Store.b("rec_done",false)){
+      new AlertDialog.Builder(this).setTitle(Tx.s(this,"Фраза відновлення","Recovery phrase"))
+        .setMessage(Tx.s(this,"Створити фразу зараз? Вона замінить пароль для входу.","Create the phrase now? It will replace the password for signing in."))
+        .setPositiveButton(Tx.s(this,"Створити","Create"),(d,w)->startActivity(new Intent(this,LoginActivity.class).putExtra("rec","create")))
+        .setNegativeButton(R.string.cancel,null).show();
+      return;
+    }
+    String[] o={Tx.s(this,"Показати QR-код фрази","Show phrase QR code"),Tx.s(this,"Видалити фразу відновлення","Delete recovery phrase")};
+    new AlertDialog.Builder(this).setTitle(Tx.s(this,"Фраза відновлення","Recovery phrase")).setItems(o,(d,i)->{ if(i==0) askPhraseForQr(); else askPhraseForDelete(); })
+      .setNegativeButton(R.string.cancel,null).show();
+  }
+
+  EditText phraseInput(){
+    EditText e=new IncogEdit(this); e.setSingleLine(false); e.setMinLines(3); e.setGravity(Gravity.TOP);
+    e.setHint(Tx.s(this,"12 або 24 слова через пробіл","12 or 24 words separated by spaces"));
+    e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    return e;
+  }
+
+  void askPhraseForQr(){
+    LinearLayout box=dlgBox();
+    box.addView(UI.tv(this,Tx.s(this,"Введіть фразу, щоб показати її QR-код. Він безстроковий і дає повний доступ до акаунта.","Enter the phrase to show its QR code. It never expires and gives full access to the account."),14,UI.GRAY,false));
+    final EditText e=phraseInput(); box.addView(e);
+    new AlertDialog.Builder(this).setTitle(Tx.s(this,"QR-код фрази","Phrase QR code")).setView(box)
+      .setPositiveButton("OK",(d,w)->{
+        String p=Recovery.normalize(e.getText().toString());
+        if(Recovery.check(p)!=Recovery.OK){ Toast.makeText(this,Tx.s(this,"Неправильна фраза.","Invalid phrase."),Toast.LENGTH_LONG).show(); return; }
+        showRecoveryQr(p);
+      }).setNegativeButton(R.string.cancel,null).show();
+  }
+
+  void showRecoveryQr(final String phrase){
+    try{
+      LinearLayout box=new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); int p=UI.dp(this,16); box.setPadding(p,p,p,p);
+      ImageView iv=new ImageView(this); iv.setImageBitmap(Qr.bmp(phrase,700)); iv.setBackgroundColor(Color.WHITE); iv.setPadding(p/2,p/2,p/2,p/2);
+      box.addView(iv,new LinearLayout.LayoutParams(-1,UI.dp(this,300)));
+      box.addView(UI.tv(this,Tx.s(this,"Нікому не показуйте цей QR-код. Його можна зберегти як скріншот.","Never show this QR code to anyone. You can save it as a screenshot."),14,0xFFFF6B6B,true));
+      new AlertDialog.Builder(this).setTitle(Tx.s(this,"Фраза відновлення","Recovery phrase")).setView(box).setPositiveButton("OK",null).show();
+    }catch(Exception e){ Toast.makeText(this,R.string.nx_net,Toast.LENGTH_LONG).show(); }
+  }
+
+  void askPhraseForDelete(){
+    LinearLayout box=dlgBox();
+    box.addView(UI.tv(this,Tx.s(this,"Видалення фрази вимикає вхід без пароля для цього акаунта. Щоб підтвердити, введіть фразу, а потім код з пошти або backup-код.","Deleting the phrase disables passwordless sign-in for this account. To confirm, enter the phrase, then an e-mail code or a backup code."),14,UI.GRAY,false));
+    final EditText e=phraseInput(); box.addView(e);
+    new AlertDialog.Builder(this).setTitle(Tx.s(this,"Видалити фразу","Delete phrase")).setView(box)
+      .setPositiveButton(Tx.s(this,"Далі","Next"),(d,w)->{
+        String p=Recovery.normalize(e.getText().toString());
+        if(Recovery.check(p)!=Recovery.OK){ Toast.makeText(this,Tx.s(this,"Неправильна фраза.","Invalid phrase."),Toast.LENGTH_LONG).show(); return; }
+        beginDeleteRecovery(p);
+      }).setNegativeButton(R.string.cancel,null).show();
+  }
+
+  void beginDeleteRecovery(final String phrase){
+    Toast.makeText(this,"…",Toast.LENGTH_SHORT).show();
+    new Thread(() -> { try{
+      Recovery.Keys k=Recovery.derive(phrase);
+      JSONObject r=null;
+      try{ r=Conn.rpc(new JSONObject(Recovery.beginRequest(k,"del"))); }catch(Exception ex){}
+      if(r==null||!r.optBoolean("ok")){ k.wipe(); final String er=r==null?"":r.optString("err",""); runOnUiThread(()->Toast.makeText(this,"rate".equals(er)?Tx.s(this,"Занадто багато спроб.","Too many attempts."):getString(R.string.nx_net),Toast.LENGTH_LONG).show()); return; }
+      long ver=r.optLong("version",0); String b64=r.optString("blob","");
+      if(ver<=0||b64.isEmpty()){ k.wipe(); runOnUiThread(()->{ Store.pb("rec_done",false); Store.p.edit().putBoolean("rv_on",false).apply(); Toast.makeText(this,Tx.s(this,"Фраза не налаштована.","The phrase is not set up."),Toast.LENGTH_LONG).show(); build(); }); return; }
+      final String flow=r.getString("flow"), nonce=r.optString("nonce",""); final Recovery.ExportAccount acc;
+      try{ acc=Recovery.accountFromBlob(Recovery.unBlobB64(b64),k); }catch(Exception ex){ k.wipe(); runOnUiThread(()->Toast.makeText(this,Tx.s(this,"Не вдалося перевірити фразу.","Could not verify the phrase."),Toast.LENGTH_LONG).show()); return; }
+      k.wipe();
+      if(!r.optBoolean("twofa",true)){
+        new Thread(() -> { JSONObject d=null; try{ d=Conn.rpc(new JSONObject(Recovery.delRequest(acc.key,acc.id,flow,nonce,""))); }catch(Exception ex){}
+          final boolean ok=d!=null&&d.optBoolean("ok");
+          runOnUiThread(()->{ if(ok){ Store.pb("rec_done",false); Store.p.edit().putBoolean("rv_on",false).putBoolean("rv_had",true).putLong("tfa_off",0).apply(); Toast.makeText(this,Tx.s(this,"Фразу відновлення видалено.","The recovery phrase was deleted."),Toast.LENGTH_LONG).show(); build(); }
+            else Toast.makeText(this,R.string.nx_net,Toast.LENGTH_LONG).show(); }); }).start();
+        return;
+      }
+      runOnUiThread(()->askDeleteCode(acc,flow,nonce));
+    }catch(Exception ex){ runOnUiThread(()->Toast.makeText(this,R.string.nx_net,Toast.LENGTH_LONG).show()); } }).start();
+  }
+
+  void askDeleteCode(final Recovery.ExportAccount acc,final String flow,final String nonce){
+    LinearLayout box=dlgBox();
+    box.addView(UI.tv(this,Tx.s(this,"Введіть 6-значний код з пошти або 10-символьний backup-код.","Enter the 6-digit e-mail code or the 10-character backup code."),14,UI.GRAY,false));
+    final EditText code=new IncogEdit(this); code.setSingleLine(true); code.setHint(Tx.s(this,"Код","Code")); box.addView(code);
+    new AlertDialog.Builder(this).setTitle(Tx.s(this,"Підтвердження","Confirmation")).setView(box)
+      .setPositiveButton("OK",(d,w)->{
+        final String c=Recovery.cleanCode(code.getText().toString());
+        if(!c.matches("[0-9]{6}")&&!c.matches("[0-9a-fA-F]{10}")){ Toast.makeText(this,Tx.s(this,"Неправильний код.","Invalid code."),Toast.LENGTH_LONG).show(); return; }
+        new Thread(() -> { JSONObject r=null; try{ r=Conn.rpc(new JSONObject(Recovery.delRequest(acc.key,acc.id,flow,nonce,c))); }catch(Exception ex){}
+          final boolean ok=r!=null&&r.optBoolean("ok"); final String er=r==null?"":r.optString("err","");
+          runOnUiThread(()->{ if(ok){ Store.pb("rec_done",false); Store.p.edit().putBoolean("rv_on",false).putBoolean("rv_had",true).putLong("tfa_off",0).apply(); Toast.makeText(this,Tx.s(this,"Фразу відновлення видалено.","The recovery phrase was deleted."),Toast.LENGTH_LONG).show(); build(); }
+            else Toast.makeText(this,"code".equals(er)||"expired".equals(er)||"tries".equals(er)?Tx.s(this,"Код не підійшов.","The code did not match."):getString(R.string.nx_net),Toast.LENGTH_LONG).show(); }); }).start();
+      }).setNegativeButton(R.string.cancel,null).show();
+  }
+
+  // ---------- delayed 2FA disable (7 days, cancel from a trusted device) ----------
+  void twofaRow(LinearLayout c){
+    boolean on=Store.b("twofa",true); long off=Store.p.getLong("tfa_off",0), now=System.currentTimeMillis()/1000L;
+    LinearLayout r=new LinearLayout(this); r.setOrientation(LinearLayout.VERTICAL); r.setPadding(0,UI.dp(this,14),0,UI.dp(this,14));
+    r.addView(UI.tv(this,"⏱  "+Tx.s(this,"Двоетапний вхід","Two-step sign-in"),18,UI.TXT(),false));
+    if(!on){
+      r.addView(UI.tv(this,Tx.s(this,"2FA вимкнено · вхід лише за фразою","2FA is off · phrase-only sign-in"),15,UI.GRAY,false));
+      r.setOnClickListener(v->Toast.makeText(this,Tx.s(this,"2FA вимкнено. Щоб увімкнути знову, видаліть і створіть фразу заново.","2FA is off. To enable it again, delete and recreate the phrase."),Toast.LENGTH_LONG).show());
+    } else if(off>now){
+      long days=Math.max(1,(off-now+86399)/86400);
+      r.addView(UI.tv(this,Tx.s(this,"Вимкнеться через ","Turns off in ")+days+Tx.s(this," дн. · торкніться, щоб скасувати"," d · tap to cancel"),15,0xFFFFB74D,false));
+      r.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(Tx.s(this,"Скасувати вимкнення 2FA?","Cancel 2FA disable?"))
+        .setPositiveButton(Tx.s(this,"Скасувати вимкнення","Cancel disable"),(d,w)->twofaOffCancel()).setNegativeButton(R.string.cancel,null).show());
+    } else {
+      r.addView(UI.tv(this,Tx.s(this,"Вимкнути через 7 днів…","Turn off in 7 days…"),15,UI.ACC,false));
+      r.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(Tx.s(this,"Вимкнути 2FA?","Turn off 2FA?"))
+        .setMessage(Tx.s(this,"2FA вимкнеться через 7 днів. Ми надішлемо лист із кодом; таймер можна скасувати на будь-якому довіреному пристрої.","2FA will turn off in 7 days. We will e-mail a code; the timer can be cancelled on any trusted device."))
+        .setPositiveButton(Tx.s(this,"Продовжити","Continue"),(d,w)->twofaOffRequest()).setNegativeButton(R.string.cancel,null).show());
+    }
+    c.addView(r);
+  }
+  void twofaOffRequest(){
+    Toast.makeText(this,"…",Toast.LENGTH_SHORT).show();
+    new Thread(() -> { JSONObject r=null; try{ r=Conn.call(new JSONObject().put("op","twofa_off_req"),20000); }catch(Exception ex){}
+      final JSONObject rr=r;
+      runOnUiThread(() -> {
+        if(rr==null||!rr.optBoolean("ok")){
+          String er=rr==null?"":rr.optString("err","");
+          String msg="off".equals(er)?Tx.s(this,"2FA вже вимкнено.","2FA is already off."):"no".equals(er)?Tx.s(this,"Спочатку налаштуйте фразу.","Set up the phrase first."):"rate".equals(er)?Tx.s(this,"Занадто багато спроб.","Too many attempts."):getString(R.string.nx_net);
+          Toast.makeText(this,msg,Toast.LENGTH_LONG).show();
+          if("off".equals(er)){ Store.pb("twofa",false); Store.p.edit().putLong("tfa_off",0).apply(); build(); }
+          return; }
+        twofaOffCode(rr.optString("flow","")); });
+    }).start();
+  }
+  void twofaOffCode(final String flow){
+    LinearLayout box=dlgBox();
+    box.addView(UI.tv(this,Tx.s(this,"Введіть 6-значний код з листа або 10-символьний backup-код.","Enter the 6-digit e-mail code or the 10-character backup code."),14,UI.GRAY,false));
+    final EditText code=new IncogEdit(this); code.setSingleLine(true); code.setHint(Tx.s(this,"Код","Code")); box.addView(code);
+    new AlertDialog.Builder(this).setTitle(Tx.s(this,"Підтвердження","Confirmation")).setView(box)
+      .setPositiveButton("OK",(d,w)->{
+        final String c=Recovery.cleanCode(code.getText().toString());
+        if(!c.matches("[0-9]{6}")&&!c.matches("[0-9a-fA-F]{10}")){ Toast.makeText(this,Tx.s(this,"Неправильний код.","Invalid code."),Toast.LENGTH_LONG).show(); return; }
+        new Thread(() -> { JSONObject r=null; try{ r=Conn.call(new JSONObject().put("op","twofa_off_confirm").put("flow",flow).put("code",c),20000); }catch(Exception ex){}
+          final JSONObject rr=r;
+          runOnUiThread(() -> { if(rr!=null&&rr.optBoolean("ok")){ long dl=rr.optLong("deadline",0); Store.p.edit().putLong("tfa_off",dl).apply(); Toast.makeText(this,Tx.s(this,"2FA вимкнеться через 7 днів.","2FA will turn off in 7 days."),Toast.LENGTH_LONG).show(); build(); }
+            else { String er=rr==null?"":rr.optString("err",""); Toast.makeText(this,"code".equals(er)||"expired".equals(er)||"tries".equals(er)?Tx.s(this,"Код не підійшов.","The code did not match."):"rate".equals(er)?Tx.s(this,"Занадто багато спроб.","Too many attempts."):getString(R.string.nx_net),Toast.LENGTH_LONG).show(); } }); }).start();
+      }).setNegativeButton(R.string.cancel,null).show();
+  }
+  void twofaOffCancel(){
+    new Thread(() -> { JSONObject r=null; try{ r=Conn.call(new JSONObject().put("op","twofa_off_cancel"),20000); }catch(Exception ex){}
+      final boolean ok=r!=null&&r.optBoolean("ok");
+      runOnUiThread(() -> { if(ok){ Store.p.edit().putLong("tfa_off",0).apply(); Toast.makeText(this,Tx.s(this,"Вимкнення 2FA скасовано.","2FA disable cancelled."),Toast.LENGTH_LONG).show(); build(); }
+        else Toast.makeText(this,R.string.nx_net,Toast.LENGTH_LONG).show(); }); }).start();
+  }
+
   void changeEmailDialog(){
     if(Store.isLinked()){ Toast.makeText(this,R.string.email_busy,Toast.LENGTH_SHORT).show(); return; }
     LinearLayout box=dlgBox();
@@ -378,7 +558,16 @@ public class PageActivity extends BaseAct {
     er.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(R.string.dev_signout).setMessage(R.string.dev_signout_warn)
       .setPositiveButton(R.string.lock_erase,(d,i)->{ Store.reset(); Net.kick(); startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)); })
       .setNegativeButton(R.string.cancel,null).show());
-    c.addView(ex); c.addView(im); c.addView(er); }
+    c.addView(ex); c.addView(im); c.addView(er);
+    if(!Store.isLinked()){
+      final boolean recOn=Store.b("rec_done",false)||Store.p.getBoolean("rv_on",false);
+      Button rc=UI.btn(this,"🔑  "+(recOn?Tx.s(this,"Керувати фразою відновлення","Manage recovery phrase"):Tx.s(this,"Створити фразу відновлення","Create recovery phrase")),false);
+      rc.setOnClickListener(v->{ if(Lock.enabled()) askPin(this::recoveryRow); else recoveryRow(); });
+      c.addView(rc);
+      c.addView(desc(recOn
+        ?Tx.s(this,"Фраза відновлення увімкнена. Тут можна показати QR-код або видалити фразу.","Recovery phrase is on. Show its QR code or delete the phrase here.")
+        :Tx.s(this,"Фраза з 12 слів відновлює акаунт на новому телефоні без пароля. Сервер зберігає лише зашифровану копію.","A 12-word phrase restores the account on a new phone without the password. The server keeps only an encrypted copy.")));
+    } }
   /** Privacy -> Active sessions (Telegram style): this device, "end all other sessions", new logins waiting for a decision, approved devices. */
   void sessions(){
     final java.text.DateFormat df=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,java.text.DateFormat.SHORT);

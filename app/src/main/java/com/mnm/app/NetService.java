@@ -39,7 +39,8 @@ public class NetService extends Service {
     }catch(Exception e){} }
   static void callCancel(Context c){ try{ ((NotificationManager)c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(42); }catch(Exception e){} }
   @Override public int onStartCommand(Intent i,int f,int s){
-    Store.init(this); channels(this);
+    Store.init(this); if(Store.blocked()){ stopSelf(); return START_NOT_STICKY; }
+    channels(this);
     Notification n=nb(this,CH).setContentTitle(getString(R.string.app_name)).setSmallIcon(android.R.drawable.stat_notify_chat).setOngoing(true).build();
     if(Build.VERSION.SDK_INT>=29) startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); else startForeground(1,n);
     Net.checkRotation();
@@ -51,7 +52,7 @@ public class NetService extends Service {
         netReg=true;
       }catch(Exception e){}
     }
-    Mesh.enabled=Store.b("mesh",true);
+    Mesh.enabled=Store.b("mesh",false);
     if(Mesh.enabled) LanMesh.start(getApplicationContext());
     if(Mesh.enabled && (!MainActivity.needLoc() || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED)) Mesh.start(getApplicationContext());
     return START_STICKY;

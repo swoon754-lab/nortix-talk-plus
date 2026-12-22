@@ -28,8 +28,6 @@ public class FindActivity extends BaseAct {
     q=new IncogEdit(this); q.setHint(R.string.find_hint); q.setSingleLine(true); q.setTextSize(18); q.setTextColor(UI.TXT());
     q.setBackground(UI.rr(this,UI.CARD,28)); q.setPadding(UI.dp(this,20),UI.dp(this,14),UI.dp(this,20),UI.dp(this,14));
     LinearLayout.LayoutParams ql=new LinearLayout.LayoutParams(-1,-2); ql.topMargin=UI.dp(this,12); ql.bottomMargin=UI.dp(this,8); col.addView(q,ql);
-    Button ph=UI.btn(this,getString(R.string.nx_find_phone),false); col.addView(ph,new LinearLayout.LayoutParams(-1,UI.dp(this,48)));
-    ph.setOnClickListener(v->phoneSearch());
     status=UI.tv(this,"",14,UI.GRAY,false); status.setPadding(UI.dp(this,6),UI.dp(this,8),0,UI.dp(this,8)); col.addView(status);
     list=new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); col.addView(list);
     TextView note=UI.tv(this,getString(R.string.find_note),13,UI.GRAY,false); note.setPadding(UI.dp(this,6),UI.dp(this,16),UI.dp(this,6),0); col.addView(note);
@@ -39,21 +37,6 @@ public class FindActivity extends BaseAct {
       public void onTextChanged(CharSequence s,int a,int b,int c){}
       public void afterTextChanged(Editable e){ show(); } });
     show(); reload(); }
-
-  /** An e-mail address typed in the field: ask the server which account owns it (only the SHA-256 hash is sent). */
-  void phoneSearch(){
-    final String n=q.getText().toString().trim().toLowerCase(Locale.ROOT);
-    if(!n.matches("[^@\\s,;<>\"]+@[^@\\s,;<>\"]+\\.[^@\\s,;<>\"]{2,}")){ status.setText(R.string.nx_email_bad); return; }
-    status.setText("⏳  "+getString(R.string.searching)); list.removeAllViews();
-    new Thread(() -> {
-      final org.json.JSONArray f=Conn.lookup(java.util.Collections.singletonList(n));
-      runOnUiThread(() -> {
-        list.removeAllViews();
-        if(f==null){ status.setText(R.string.nx_net); return; }
-        int c=0;
-        for(int i=0;i<f.length();i++){ JSONObject o=f.optJSONObject(i); if(o==null||o.optString("id").equals(Store.id())) continue;
-          try{ list.addView(item(new JSONObject().put("id",o.optString("id")).put("sp",o.optString("sp")).put("dh",o.optString("dh")).put("dt",o.optLong("dt")).put("n",o.optString("n","?")).put("bio",""))); c++; }catch(Exception e){} }
-        status.setText(c==0?getString(R.string.find_none):""); }); }).start(); }
 
   void reload(){
     if(loading) return; loading=true; status.setText("⏳  "+getString(R.string.searching));

@@ -1,6 +1,7 @@
 package com.mnm.app;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -25,36 +26,53 @@ import javax.crypto.spec.SecretKeySpec;
 public class SecurePrefs implements SharedPreferences {
   static final String PFX="e1:", ALIAS="lockq_kek";
   static final java.util.Set<String> PLAIN=new java.util.HashSet<>(java.util.Arrays.asList("lang"));   // read by BaseAct before Store exists
-  static volatile boolean hardware;                                                                       // false = Keystore unusable on this phone, key sits in app storage
+  static volatile boolean hardware;                                                                       // true = data key is wrapped by Android Keystore (StrongBox where available)
   final SharedPreferences sp; final SecretKey dek; static final SecureRandom RNG=new SecureRandom();
 
   SecurePrefs(Context c,SharedPreferences sp){
     this.sp=sp; this.dek=new SecretKeySpec(loadDek(c),"AES"); migrate(); }
 
-  // ---------- data key, wrapped by the Keystore ----------
+  // ---------- data key, wrapped by the Keystore (fail closed: no plaintext fallback key) ----------
   static byte[] loadDek(Context c){
     SharedPreferences v=c.getSharedPreferences("lockq_vault",0);
     String w=v.getString("dek",null);
+    String legacy=v.getString("dek_sw",null);   // old insecure fallback key: migrate it under the Keystore, never write it again
     try{
       SecretKey kek=kek();
-      if(w!=null){ byte[] b=Base64.decode(w,Base64.NO_WRAP); Cipher ci=Cipher.getInstance("AES/GCM/NoPadding"); ci.init(Cipher.DECRYPT_MODE,kek,new GCMParameterSpec(128,b,0,12)); hardware=true; return ci.doFinal(b,12,b.length-12); }
-      byte[] d=new byte[32]; RNG.nextBytes(d);
+      if(w!=null){
+        byte[] b=Base64.decode(w,Base64.NO_WRAP);
+        Cipher ci=Cipher.getInstance("AES/GCM/NoPadding"); ci.init(Cipher.DECRYPT_MODE,kek,new GCMParameterSpec(128,b,0,12));
+        byte[] d=ci.doFinal(b,12,b.length-12);
+        if(legacy!=null) v.edit().remove("dek_sw").commit();
+        hardware=true; return d;
+      }
+      byte[] d;
+      if(legacy!=null){ d=Base64.decode(legacy,Base64.NO_WRAP); if(d.length!=32) throw new IllegalStateException("bad legacy key"); }
+      else { d=new byte[32]; RNG.nextBytes(d); }
       Cipher ci=Cipher.getInstance("AES/GCM/NoPadding"); ci.init(Cipher.ENCRYPT_MODE,kek); byte[] iv=ci.getIV(), ct=ci.doFinal(d);
       byte[] o=new byte[iv.length+ct.length]; System.arraycopy(iv,0,o,0,iv.length); System.arraycopy(ct,0,o,iv.length,ct.length);
-      v.edit().putString("dek",Base64.encodeToString(o,Base64.NO_WRAP)).commit(); hardware=true; return d;
-    }catch(Exception e){
-      // Keystore broken on this phone (rare). Do not lock the user out: keep a random key in app-private storage instead.
-      hardware=false; String p=v.getString("dek_sw",null);
-      if(p!=null) return Base64.decode(p,Base64.NO_WRAP);
-      // A Keystore-wrapped key exists but cannot be unwrapped now: a NEW key would orphan every stored value (and later overwrite them). Stop instead of silently continuing.
-      if(w!=null) throw new IllegalStateException("keystore key unavailable; stored data kept untouched");
-      byte[] d=new byte[32]; RNG.nextBytes(d); v.edit().putString("dek_sw",Base64.encodeToString(d,Base64.NO_WRAP)).commit(); return d; } }
+      if(!v.edit().putString("dek",Base64.encodeToString(o,Base64.NO_WRAP)).remove("dek_sw").commit())
+        throw new IllegalStateException("vault write failed");
+      hardware=true; return d;
+    }catch(IllegalStateException e){ throw e; }
+    catch(Exception e){
+      // Never fall back to a key stored in plain app preferences: an existing wrapped key must stay untouched.
+      throw new IllegalStateException("keystore key unavailable; stored data kept untouched",e); } }
   static SecretKey kek() throws Exception {
     KeyStore ks=KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
     if(ks.containsAlias(ALIAS)) return (SecretKey)ks.getKey(ALIAS,null);
+    if(Build.VERSION.SDK_INT>=28){
+      try{ return createKek(true); }catch(Exception e){ if(ks.containsAlias(ALIAS)) return (SecretKey)ks.getKey(ALIAS,null); }
+      ks.load(null);
+      if(ks.containsAlias(ALIAS)) return (SecretKey)ks.getKey(ALIAS,null);
+    }
+    return createKek(false); }
+  static SecretKey createKek(boolean strongBox) throws Exception {
     KeyGenerator g=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-    g.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
-      .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+    KeyGenParameterSpec.Builder b=new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+      .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256);
+    if(strongBox) b.setIsStrongBoxBacked(true);
+    g.init(b.build());
     return g.generateKey(); }
 
   // ---------- value encryption ----------
@@ -80,8 +98,9 @@ public class SecurePrefs implements SharedPreferences {
       for(Map.Entry<String,?> x:sp.getAll().entrySet()){
         Object o=x.getValue();
         if(o instanceof String&&!((String)o).startsWith(PFX)&&!PLAIN.contains(x.getKey())){ e.putString(x.getKey(),enc(x.getKey(),(String)o)); any=true; } }
-      if(any) e.commit();
-    }catch(Exception ex){} }
+      if(any&&!e.commit()) throw new IllegalStateException("vault migration failed");
+    }catch(IllegalStateException e){ throw e; }
+    catch(Exception ex){ throw new IllegalStateException("vault migration failed",ex); } }
 
   // ---------- SharedPreferences ----------
   @Override public Map<String,?> getAll(){

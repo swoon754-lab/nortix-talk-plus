@@ -43,6 +43,7 @@ public class MainActivity extends BaseAct {
   final List<String> ids=new ArrayList<>(), titles=new ArrayList<>(), prevs=new ArrayList<>(), times=new ArrayList<>();
   final List<Integer> unreads=new ArrayList<>();
   final List<String> receipts=new ArrayList<>();
+  final java.util.Map<String,JSONObject> globals=new java.util.HashMap<>(); long lastGlobal;
   ActivityResultLauncher<Intent> scan=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),r->{ if(r.getResultCode()==RESULT_OK&&r.getData()!=null){ String q=r.getData().getStringExtra("qr"); if(q!=null) handleLink(q); } });
   ActivityResultLauncher<String> pick=registerForActivityResult(new ActivityResultContracts.GetContent(),this::decodeUri);
 
@@ -64,6 +65,7 @@ public class MainActivity extends BaseAct {
     public View getView(int i,View v,ViewGroup g){
       String id=ids.get(i); boolean sv=id.equals(Store.SAVED);
       if(id.equals(ARCH)) return archRow(i);
+      if(id.startsWith("\u0001g:")||id.startsWith("\u0002p:")) return globalRow(i);
       LinearLayout r=new LinearLayout(me); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(UI.dp(me,6),UI.dp(me,8),UI.dp(me,6),UI.dp(me,8)); r.setBackground(UI.ripple(me,null,18));
       if(shown.add(id)) UI.enter(r,i);
       boolean sec=Store.isSecret(id); String vId=sec?Store.secretPeer(id):id;
@@ -107,6 +109,20 @@ public class MainActivity extends BaseAct {
       bd.setBackground(UI.rr(me,UI.GRAY,12)); bd.setPadding(UI.dp(me,7),UI.dp(me,1),UI.dp(me,7),UI.dp(me,1)); r.addView(bd); }   // gray badge = archived (Telegram)
     return r; }
 
+  /** Row for a public group/channel (🌐) or talk-alias (👤) found by the global search. */
+  View globalRow(int i){
+    String id=ids.get(i); boolean grp=id.startsWith("\u0001g:");
+    LinearLayout r=new LinearLayout(me); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(UI.dp(me,6),UI.dp(me,8),UI.dp(me,6),UI.dp(me,8)); r.setBackground(UI.ripple(me,null,18));
+    FrameLayout ic=new FrameLayout(me); ic.setBackground(UI.rr(me,grp?UI.ACCD:UI.CARD,28)); int ip=UI.dp(me,15); ic.setPadding(ip,ip,ip,ip);
+    ic.addView(UI.tv(me,grp?"🌐":"👤",22,UI.ACC,true),new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+    r.addView(ic,new LinearLayout.LayoutParams(UI.dp(me,56),UI.dp(me,56)));
+    LinearLayout c=new LinearLayout(me); c.setOrientation(LinearLayout.VERTICAL);
+    c.addView(UI.tv(me,titles.get(i),19,UI.TXT(),true));
+    c.addView(UI.tvPlain(me,prevs.get(i),15,UI.GRAY,false));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1); lp.leftMargin=UI.dp(me,14); r.addView(c,lp);
+    r.addView(UI.tv(me,grp?getString(R.string.join):"→",14,UI.ACC,true),new LinearLayout.LayoutParams(-2,-2));
+    return r; }
+
   float pullY; boolean pullArmed;
   /** Long press on the archive row: hide it from the list (open it later by pulling the list down) or show it again. */
   void archMenu(){
@@ -120,8 +136,9 @@ public class MainActivity extends BaseAct {
   @Override public void onBackPressed(){ if(showArch){ showArch=false; refresh(); } else super.onBackPressed(); }
 
   @Override protected void onCreate(Bundle b){
-    super.onCreate(b); Store.init(this); Mesh.enabled=Store.b("mesh",true);
-    if(!Auth.loggedIn()){ startActivity(new Intent(this,LoginActivity.class)); finish(); return; }          // phone + password + e-mail code first
+    super.onCreate(b); Store.init(this); Mesh.enabled=Store.b("mesh",false);
+    if(!Auth.loggedIn()||LoginActivity.hasPending()){ startActivity(new Intent(this,LoginActivity.class)); finish(); return; }          // sign in / finish an unfinished recovery setup first
+    DriveBackup.resume();
     ContextCompat.startForegroundService(this,new Intent(this,NetService.class));
     perms();
     FrameLayout root=new FrameLayout(this); root.setBackgroundColor(UI.BG);
@@ -153,12 +170,15 @@ public class MainActivity extends BaseAct {
     LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(-1,-2); sl.topMargin=UI.dp(this,12); sl.bottomMargin=UI.dp(this,6); col.addView(search,sl);
     search.addTextChangedListener(new TextWatcher(){
       public void beforeTextChanged(CharSequence s,int a,int b,int c){}
-      public void onTextChanged(CharSequence s,int a,int b,int c){ refresh(); }
+      public void onTextChanged(CharSequence s,int a,int b,int c){ refresh(); maybeGlobal(); }
       public void afterTextChanged(Editable s){} });
 
     lv=new ListView(this); lv.setDivider(null); lv.setDividerHeight(0); lv.setAdapter(ad); lv.setPadding(0,0,0,UI.dp(this,88)); lv.setClipToPadding(false);
     lv.setSelector(android.R.color.transparent);
-    lv.setOnItemClickListener((a,v,i,l)->{ String id=ids.get(i); if(id.equals(ARCH)){ showArch=!showArch; refresh(); } else openChat(id); });
+    lv.setOnItemClickListener((a,v,i,l)->{ String id=ids.get(i);
+      if(id.startsWith("\u0001g:")){ JSONObject e=globals.get(id); if(e!=null){ Net.joinPublic(e); Toast.makeText(this,R.string.join_sent,Toast.LENGTH_SHORT).show(); } return; }
+      if(id.startsWith("\u0002p:")){ JSONObject e=globals.get(id); if(e!=null){ String pid=e.optString("id"); Store.learn(pid,e.optString("sp"),e.optString("dh"),e.optLong("dt",0),e.optString("n","")); Store.pair(pid); refresh(); openChat(pid); } return; }
+      if(id.equals(ARCH)){ showArch=!showArch; refresh(); } else openChat(id); });
     lv.setOnItemLongClickListener((a,v,i,l)->{ if(ids.get(i).equals(ARCH)){ archMenu(); return true; } chatMenu(i); return true; });
     // hidden archive: drag the list down (while already at the top) to open it
     lv.setOnTouchListener((v,e)->{
@@ -211,6 +231,7 @@ public class MainActivity extends BaseAct {
     nameTv.setText(Store.name());
     if(selfBadge!=null) selfBadge.setVisibility(Store.isVerified(Store.id())?View.VISIBLE:View.GONE);
     renderLoginBanner();
+    globals.clear();
     String q=search.getText().toString().toLowerCase().trim();
     stripHolder.removeAllViews();
     if(Store.isLinked()&&!Store.linkReady()){
@@ -256,10 +277,47 @@ public class MainActivity extends BaseAct {
     if(q.isEmpty()&&(showArch||(Store.archivedCount()>0&&!Store.archHidden()))){
       int n=Store.archivedCount();
       ids.add(0,ARCH); titles.add(0,""); prevs.add(0,String.valueOf(n)); times.add(0,""); unreads.add(0,Store.archivedUnread()); receipts.add(0,""); }
+    if(!q.isEmpty()) addGlobal(q);                 // groups, channels and talk-aliases from the shared directories
     ad.notifyDataSetChanged();
   }
 
   void openChat(String id){ startActivity(new Intent(this,ChatActivity.class).putExtra("id",id)); }
+
+  /** Throttled background refresh of the shared group/channel and people directories while the user types. */
+  void maybeGlobal(){
+    final String q=search.getText().toString().trim(); if(q.isEmpty()) return;
+    long now=System.currentTimeMillis(); if(now-lastGlobal<15000) return; lastGlobal=now;
+    new Thread(() -> { Net.dirRefresh(); Net.peopleRefresh(); runOnUiThread(me::refresh); }).start(); }
+
+  /** Appends matching PUBLIC groups/channels and talk-aliases (people) to the search results. */
+  void addGlobal(String q){
+    int n=0;
+    JSONObject dir=Store.dir(); Iterator<String> it=dir.keys();
+    while(it.hasNext()){
+      JSONObject e=dir.optJSONObject(it.next()); if(e==null) continue;
+      String gid=e.optString("gid"), nm=e.optString("name","").toLowerCase(Locale.ROOT);
+      if(Store.isBanned(gid,Store.id())) continue;
+      if(!nm.contains(q)&&!gid.toLowerCase(Locale.ROOT).contains(q)) continue;
+      String mk="\u0001g:"+gid; globals.put(mk,e);
+      ids.add(mk); titles.add((e.optString("type").equals("c")?"📢 ":"👥 ")+e.optString("name"));
+      prevs.add("ID: "+gid+"  ·  "+e.optInt("mc")+" "+(e.optString("type").equals("c")?"📢":"👥"));
+      times.add(""); unreads.add(0); receipts.add("");
+      if(++n>=20) break;
+    }
+    int m=0; JSONObject ppl=Store.people(); Iterator<String> ip=ppl.keys();
+    while(ip.hasNext()){
+      JSONObject e=ppl.optJSONObject(ip.next()); if(e==null) continue;
+      String pid=e.optString("id"), nm=e.optString("n","").toLowerCase(Locale.ROOT);
+      if(pid.equals(Store.id())) continue;
+      if(!nm.contains(q)&&!pid.toLowerCase(Locale.ROOT).contains(q)) continue;
+      String mk="\u0002p:"+pid; globals.put(mk,e);
+      String pn=e.optString("n",""); if(pn.isEmpty()) pn=pid.substring(0,Math.min(8,pid.length()));
+      titles.add("👤  "+pn);
+      String bio=e.optString("bio",""); prevs.add("ID: "+pid+(bio.isEmpty()?"":"  ·  "+bio));
+      times.add(""); unreads.add(0); receipts.add("");
+      if(++m>=20) break;
+    }
+  }
 
   /** Telegram-style "mark all as read": clears every unread badge and tells peers in 1:1 chats / groups. */
   void markAllRead(){
@@ -435,6 +493,14 @@ public class MainActivity extends BaseAct {
   void handleLink(String t){
     String[] p=t.trim().split(":");
     try{
+      if(p.length==4&&p[0].equals("mnmm")){                 // mesh mailbox / hub: learn + trust it; the link is made over LAN/Wi-Fi Direct/Bluetooth discovery
+        String id=Crypto.idOf(Crypto.unb64(p[1]));
+        if(id.equals(Store.id())) return;
+        Store.learn(id,p[1],p[2],Long.parseLong(p[3]),null); Store.pair(id);
+        refresh();
+        Mesh.scan();                                       // start Bluetooth + LAN discovery right away to reach the hub
+        Toast.makeText(this,Tx.s(this,"Меш-хаб збережено. Переконайтесь, що він поруч і ввімкніть Mesh.","Mesh hub saved. Keep it nearby and enable Mesh."),Toast.LENGTH_LONG).show();
+        return; }
       if(p.length>=4&&(p[0].equals("mnm2")||p[0].equals("mnmg2"))){
         String id=Crypto.idOf(Crypto.unb64(p[1]));
         if(id.equals(Store.id())) return;

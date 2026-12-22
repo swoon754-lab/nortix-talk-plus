@@ -52,7 +52,8 @@ public class ChatsWidgetService extends RemoteViewsService {
     public void onCreate(){ Store.init(ctx); }
     public void onDataSetChanged(){
       try{
-        Store.init(ctx); Context lc=BaseAct.loc(ctx); boolean show=Store.b("widget_text",false);
+        Store.init(ctx); if(Store.blocked()){ synchronized(items){ items.clear(); } return; }
+        Context lc=BaseAct.loc(ctx); boolean show=Store.b("widget_text",false);
         List<Item> l=new ArrayList<>();
         java.util.Set<String> arch=Store.archived();
         for(String id:Store.allChats()){

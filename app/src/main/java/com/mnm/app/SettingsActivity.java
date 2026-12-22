@@ -71,7 +71,7 @@ public class SettingsActivity extends BaseAct {
     row(c,Icons.SMARTPHONE,getString(R.string.devices),true,()->page("devices"));
     col.addView(c);
 
-    LinearLayout hc=UI.card(this); row(hc,Icons.CHAT,getString(R.string.help),false,()->page("help")); row(hc,Icons.INFO,getString(R.string.faq),true,()->page("faq")); if(Donate.available()) row(hc,Icons.HEART,getString(R.string.donate),true,()->Donate.show(this)); col.addView(hc);
+    LinearLayout hc=UI.card(this); row(hc,Icons.CHAT,getString(R.string.help),false,()->page("help")); row(hc,Icons.INFO,getString(R.string.faq),true,()->page("faq")); row(hc,Icons.SHIELD,Tx.s(this,"Демо: Double Ratchet","Double Ratchet demo"),true,()->startActivity(new Intent(this,ProtocolDemoActivity.class))); if(Donate.available()) row(hc,Icons.HEART,getString(R.string.donate),true,()->Donate.show(this)); col.addView(hc);
     if(DriveBackup.supported()){
       LinearLayout bc=UI.card(this); row(bc,Icons.CLOUD,getString(R.string.nx_gdrive_title)+": "+(DriveBackup.enabled()?DriveBackup.account():getString(R.string.nx_gdrive_off)),false,()->DriveBackup.choose(this,gLauncher));
       if(DriveBackup.enabled()){ long t=DriveBackup.lastOk(); row(bc,Icons.UPLOAD,t==0?getString(R.string.nx_gdrive_never):getString(R.string.nx_gdrive_last,java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new java.util.Date(t))),true,()->{ DriveBackup.nowAsync(); Toast.makeText(this,R.string.nx_gdrive_started,Toast.LENGTH_SHORT).show(); }); }

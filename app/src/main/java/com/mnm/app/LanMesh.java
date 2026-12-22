@@ -57,7 +57,7 @@ public class LanMesh {
   }
 
   static synchronized void start(Context c){
-    if(started) return; started=true;
+    if(started||!Mesh.enabled) return; started=true;
     try{
       WifiManager wm=(WifiManager)c.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
       if(wm!=null){
@@ -112,8 +112,10 @@ public class LanMesh {
   }
 
   static void kickScan(){
+    if(!Mesh.enabled) return;
     new Thread(() -> {
       try{
+        if(!Mesh.enabled) return;
         byte[] msg=("mnm1 "+ME).getBytes(StandardCharsets.UTF_8);
         List<InetAddress> ts=targets();
         for(Network n:nets) send(msg,n,ts);

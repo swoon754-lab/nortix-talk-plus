@@ -533,4 +533,14 @@
   <string name="theme_classic_light">Classic Light</string>
   <string name="theme_ocean_dark">Ocean Dark</string>
   <string name="theme_ocean_light">Ocean Light</string>
+  <string name="p2p_title">Отключить «Только через ретранслятор»?</string>
+  <string name="p2p_warning">Без режима «Только через ретранслятор» прямые P2P-звонки могут раскрыть собеседнику ваш IP-адрес.</string>
+  <string name="p2p_enable">Разрешить P2P</string>
+  <string name="turn_missing">Включён режим «Только через ретранслятор», но TURN-сервер не настроен. Звонки пойдут напрямую (P2P/STUN), поэтому собеседник может видеть ваш IP. Добавьте TURN в «Серверы звонков», чтобы скрыть его.</string>
+  <string name="mesh_warn_title">Включить Mesh?</string>
+  <string name="mesh_warn_msg">Mesh сканирует локальную сеть и Bluetooth и может раскрыть ваше устройство соседним узлам. Включайте, только если нужны офлайн-сообщения через Mesh.</string>
+  <string name="mesh_warn_enable">Включить Mesh</string>
+  <string name="vault_title">Зашифрованное хранилище недоступно</string>
+  <string name="vault_message">Nortix не смог разблокировать зашифрованные данные, так как системное хранилище ключей недоступно. Данные оставлены без изменений. Разблокируйте устройство и попробуйте ещё раз; если проблема не исчезает, восстановите хранилище ключей или переустановите приложение.</string>
+  <string name="close_app">Закрыть</string>
 </resources>

@@ -50,7 +50,10 @@ public class BaseAct extends AppCompatActivity {
   protected boolean needsLock(){ return true; }
   @Override protected void onCreate(Bundle b){
     Store.init(this); rev=UI.rev; getTheme().applyStyle(UI.styleRes(),true);
-    super.onCreate(b); }
+    super.onCreate(b);
+    if(Store.blocked()) new android.app.AlertDialog.Builder(this)
+      .setTitle(R.string.vault_title).setMessage(R.string.vault_message).setCancelable(false)
+      .setPositiveButton(R.string.close_app,(d,i)->finishAffinity()).show(); }
   @Override protected void onStart(){ super.onStart(); started++; Lock.onStart(); }
   @Override protected void onPause(){ super.onPause(); if(DevSec.top.get()==this) DevSec.top=new java.lang.ref.WeakReference<Activity>(null); }
   @Override protected void onStop(){ super.onStop(); started=Math.max(0,started-1); Lock.onStop(); }

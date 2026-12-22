@@ -60,6 +60,9 @@
   <string name="mesh_off">Disable Mesh</string>
   <string name="mesh_partners">Choose Mesh partners</string>
   <string name="pair_bt">Pair phones in Bluetooth settings</string>
+  <string name="mesh_mailbox">Make this device a mesh mailbox</string>
+  <string name="mesh_mailbox_desc">Other phones scan this device’s QR code and connect through it to each other without internet.</string>
+  <string name="mesh_mailbox_qr">Show hub QR code</string>
   <string name="mesh_desc">Phones relay messages to each other over Bluetooth and Wi-Fi Direct, hop by hop. Pair phones first, choose them as Mesh partners, then enable Mesh. Do this on every phone.</string>
   <string name="no_route">No route now. Messages will wait until a neighbor appears.</string>
   <string name="server">Server</string>
@@ -572,4 +575,14 @@
   <string name="theme_classic_light">Classic Light</string>
   <string name="theme_ocean_dark">Ocean Dark</string>
   <string name="theme_ocean_light">Ocean Light</string>
+  <string name="p2p_title">Turn off Relay only?</string>
+  <string name="p2p_warning">Without Relay only, direct P2P calls can reveal your IP address to the other person.</string>
+  <string name="p2p_enable">Allow P2P</string>
+  <string name="turn_missing">Relay-only is on, but no TURN server is configured. Calls will use direct P2P/STUN instead, so the other side may see your IP. Add TURN in Call servers below to hide it.</string>
+  <string name="mesh_warn_title">Enable Mesh?</string>
+  <string name="mesh_warn_msg">Mesh scans your local network and Bluetooth and may reveal your device to nearby peers. Enable it only if you need offline mesh messaging.</string>
+  <string name="mesh_warn_enable">Enable Mesh</string>
+  <string name="vault_title">Encrypted storage unavailable</string>
+  <string name="vault_message">Nortix could not unlock your encrypted data because the system keystore is unavailable. Your stored data was left untouched. Unlock the device and try again; if the problem persists, restore the device keystore or reinstall.</string>
+  <string name="close_app">Close</string>
 </resources>

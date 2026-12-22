@@ -16,13 +16,20 @@ public class Mesh {
   static final Set<String> active=Collections.synchronizedSet(new HashSet<String>());
   static final Set<String> seen=Collections.newSetFromMap(Collections.synchronizedMap(new LinkedHashMap<String,Boolean>(){
     protected boolean removeEldestEntry(Map.Entry<String,Boolean> e){ return size()>4000; } }));
-  static boolean started; static volatile boolean enabled=true;
+  static boolean started; static volatile boolean enabled=false;
   static int pingTick=0;
 
   static synchronized void start(Context c){
+    if(!enabled||started) return;
     LanMesh.start(c);
-    if(started) return; started=true;
-    startBt(c); WifiDirect.start(c);
+    started=true;
+    startBt(c); WifiDirect.start(c); scan();
+  }
+  /** Turns active mesh links off immediately when the user disables Mesh. No scans run while enabled=false. */
+  static void stop(){
+    for(Conn k:conns){ conns.remove(k); try{ if(k.cl!=null) k.cl.close(); }catch(Exception e){} }
+    active.clear();
+    try{ BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter(); if(a!=null) a.cancelDiscovery(); }catch(Exception e){}
   }
 
   static void dropKey(String key){
@@ -45,6 +52,8 @@ public class Mesh {
     return sb.length()==0?null:sb.toString(); }
 
   static void attach(String key,InputStream in,OutputStream out,Closeable cl){
+    if(!enabled){ try{ cl.close(); }catch(Exception e){} return; }
+    for(Conn old:conns){ if(key.equals(old.key)){ conns.remove(old); try{ old.cl.close(); }catch(Exception e){} } }   // one link per peer: both sides may dial each other at once
     active.add(key);
     final Conn k=new Conn(); k.key=key; k.cl=cl; k.lan=key.startsWith("lan:");
     try{ k.w=new PrintWriter(new OutputStreamWriter(out,"UTF-8"),true); }catch(Exception e){ active.remove(key); return; }
@@ -62,6 +71,7 @@ public class Mesh {
 
   /** Empty keep-alive line on LAN links (ignored by the receiver) + periodic signed LAN hello card. */
   static void ping(){
+    if(!enabled) return;
     for(Conn k:conns) if(k.lan) synchronized(k){ k.w.println(); }
     if(++pingTick%3==0) sendHello(null);
   }
@@ -74,7 +84,7 @@ public class Mesh {
         JSONObject h=Net.buildLanHello();
         if(h==null) return;
         String id=UUID.randomUUID().toString(); seen.add(id);
-        String line=new JSONObject().put("p",id).put("to","*").put("ttl",4).put("hello",h).toString();
+        String line=new JSONObject().put("p",id).put("to","*").put("ttl",ttl(4)).put("hello",h).toString();
         if(target!=null){ synchronized(target){ target.w.println(line); } }
         else flood(line,null);
       }catch(Exception e){}
@@ -86,7 +96,7 @@ public class Mesh {
     if(!enabled||conns.isEmpty()) return;
     try{
       String id=UUID.randomUUID().toString(); seen.add(id);
-      JSONObject j=new JSONObject().put("p",id).put("to","*").put("ttl",ci>=0?2:4).put("breq",bid).put("from",Store.devId());
+      JSONObject j=new JSONObject().put("p",id).put("to","*").put("ttl",ttl(ci>=0?2:4)).put("breq",bid).put("from",Store.devId());
       if(ci>=0) j.put("ci",ci);
       flood(j.toString(),null);
     }catch(Exception e){}
@@ -97,18 +107,21 @@ public class Mesh {
     if(!enabled||conns.isEmpty()) return;
     try{
       String id=UUID.randomUUID().toString(); seen.add(id);
-      JSONObject j=new JSONObject().put("p",id).put("to",to==null||to.isEmpty()?"*":to).put("ttl",4)
+      JSONObject j=new JSONObject().put("p",id).put("to",to==null||to.isEmpty()?"*":to).put("ttl",ttl(4))
         .put("bdat",bid).put("i",i).put("n",n).put("d",b64);
       if(ci>=0) j.put("ci",ci);
       flood(j.toString(),null);
     }catch(Exception e){}
   }
 
+  /** Relay mode (store-and-forward): raise the hop count so a chain of phones forwards messages far beyond a single hop. */
+  static int ttl(int base){ return Store.b("mesh_mailbox",false)?64:base; }
+
   static void send(String to,String cipher){
     if(!enabled) return;
     try{
       String id=UUID.randomUUID().toString(); seen.add(id);
-      flood(new JSONObject().put("p",id).put("to",to).put("ttl",8).put("b",cipher).toString(),null);
+      flood(new JSONObject().put("p",id).put("to",to).put("ttl",ttl(8)).put("b",cipher).toString(),null);
     }catch(Exception e){}
   }
   static void flood(String line,Conn except){
@@ -160,9 +173,9 @@ public class Mesh {
       BluetoothDevice d=i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE); if(d!=null) dial(a,d); } },
       new IntentFilter(BluetoothDevice.ACTION_FOUND));
     new Thread(() -> { while(true){ try{
-      for(BluetoothDevice d:a.getBondedDevices()) dial(a,d);
-      a.startDiscovery(); Thread.sleep(60000);
-    }catch(Exception e){ try{ Thread.sleep(60000);}catch(Exception x){} } } }).start();
+      if(enabled){ for(BluetoothDevice d:a.getBondedDevices()) dial(a,d); for(String mac:Store.meshPeers()) dialMac(a,mac); a.startDiscovery(); }
+      Thread.sleep(enabled?30000:5000);
+    }catch(Exception e){ try{ Thread.sleep(5000);}catch(Exception x){} } } }).start();
   }
   static void dial(final BluetoothAdapter a,final BluetoothDevice d){
     java.util.Set<String> pr=Store.p.getStringSet("partners",null);
@@ -173,5 +186,27 @@ public class Mesh {
       BluetoothSocket s=d.createInsecureRfcommSocketToServiceRecord(U); s.connect();
       active.remove(ad); attach(ad,s.getInputStream(),s.getOutputStream(),s);
     }catch(Exception e){ active.remove(ad); } }).start();
+  }
+  /** Immediately dial bonded devices + saved hubs and start Bluetooth / LAN discovery (used after scanning a hub QR or enabling Mesh). */
+  static void scan(){
+    if(!enabled) return;
+    final BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();
+    if(a!=null){
+      for(BluetoothDevice d:a.getBondedDevices()) dial(a,d);
+      for(String mac:Store.meshPeers()) dialMac(a,mac);
+      try{ if(!a.isDiscovering()) a.startDiscovery(); }catch(Exception e){}
+    }
+    try{ LanMesh.kickScan(); }catch(Exception e){}
+  }
+  /** Dial a mesh mailbox / hub by its Bluetooth MAC (from its QR): works without bonding. */
+  static void dialMac(final BluetoothAdapter a,final String mac){
+    if(!enabled||mac==null||mac.isEmpty()||active.contains(mac)||conns.size()>=64) return;
+    active.add(mac);
+    new Thread(() -> { try{
+      a.cancelDiscovery();
+      BluetoothDevice d=a.getRemoteDevice(mac);
+      BluetoothSocket s=d.createInsecureRfcommSocketToServiceRecord(U); s.connect();
+      active.remove(mac); attach(mac,s.getInputStream(),s.getOutputStream(),s);
+    }catch(Exception e){ active.remove(mac); } }).start();
   }
 }

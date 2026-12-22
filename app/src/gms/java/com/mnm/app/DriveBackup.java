@@ -48,13 +48,23 @@ final class DriveBackup {
   static boolean enabled(){ return Store.p!=null&&!account().isEmpty()&&!Store.s("nx_bkkey","").isEmpty(); }
   static long lastOk(){ return Store.p==null?0:Store.p.getLong("nx_bkts",0); }
   static void setAccount(String email){ Store.p.edit().putString("nx_gacc",email).commit(); }
-  static void clear(){ Store.p.edit().remove("nx_gacc").remove("nx_bkkey").remove("nx_bksalt").remove("nx_bkts").commit(); }
+  static void clear(){ Store.p.edit().remove("nx_gacc").remove("nx_bkkey").remove("nx_bksalt").remove("nx_bkts").remove("nx_bkpend").commit(); }
+  static boolean pending(){ return Store.p!=null&&Store.p.getBoolean("nx_bkpend",false); }
+  /** A migrated key must be uploaded once; if that upload failed before, try again when the app starts. */
+  static void resume(){ if(pending()&&enabled()) nowAsync(); }
 
   /** The password is only known at login: derive the backup key now and keep the key (not the password). */
   static void setKey(String pw) throws Exception {
     byte[] salt=new byte[16]; new SecureRandom().nextBytes(salt);
     byte[] k=Transfer.key(pw,salt);
-    Store.p.edit().putString("nx_bksalt",Base64.encodeToString(salt,Base64.NO_WRAP)).putString("nx_bkkey",Base64.encodeToString(k,Base64.NO_WRAP)).commit(); }
+    Store.p.edit().putString("nx_bksalt",Base64.encodeToString(salt,Base64.NO_WRAP)).putString("nx_bkkey",Base64.encodeToString(k,Base64.NO_WRAP)).remove("nx_bkpend").commit(); }
+
+  /** Recovery-phrase accounts: the backup key is derived from the phrase (Recovery.Keys.driveKey), not from a password. */
+  static void setRawKey(byte[] k) throws Exception {
+    if(k==null||k.length!=32) throw new IllegalArgumentException("key");
+    byte[] salt=new byte[16]; new SecureRandom().nextBytes(salt);
+    Store.p.edit().putString("nx_bksalt",Base64.encodeToString(salt,Base64.NO_WRAP)).putString("nx_bkkey",Base64.encodeToString(k,Base64.NO_WRAP)).commit();
+    if(!account().isEmpty()) Store.p.edit().putBoolean("nx_bkpend",true).commit(); }
 
   // ---------------- choose the Google account ----------------
   static GoogleSignInClient client(Context c){
@@ -105,7 +115,7 @@ final class DriveBackup {
     } else {
       // HttpURLConnection has no PATCH: Google accepts the override header on POST
       http("POST","https://www.googleapis.com/upload/drive/v3/files/"+id+"?uploadType=media",tok,"application/octet-stream",bk,"PATCH"); }
-    Store.p.edit().putLong("nx_bkts",System.currentTimeMillis()).apply(); }
+    Store.p.edit().putLong("nx_bkts",System.currentTimeMillis()).remove("nx_bkpend").apply(); }
 
   /** The backup file of this Google account, or null when there is none. Blocking: call from a background thread. */
   static byte[] download(String email) throws Exception {

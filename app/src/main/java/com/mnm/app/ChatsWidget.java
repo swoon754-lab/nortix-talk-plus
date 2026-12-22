@@ -57,13 +57,13 @@ public class ChatsWidget extends AppWidgetProvider {
     }catch(Exception e){} }
 
   @Override public void onUpdate(Context ctx,AppWidgetManager mgr,int[] ids){
-    Store.init(ctx);
+    Store.init(ctx); if(Store.blocked()) return;
     for(int id:ids) build(ctx,mgr,id);
     mgr.notifyAppWidgetViewDataChanged(ids,R.id.list); }
 
   /** Called by the launcher every time the user resizes the widget. */
   @Override public void onAppWidgetOptionsChanged(Context ctx,AppWidgetManager mgr,int id,Bundle opts){
-    Store.init(ctx); build(ctx,mgr,id);
+    Store.init(ctx); if(Store.blocked()) return; build(ctx,mgr,id);
     mgr.notifyAppWidgetViewDataChanged(id,R.id.list); }
 
   static PendingIntent openApp(Context ctx){
